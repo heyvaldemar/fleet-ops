@@ -1,5 +1,5 @@
 {
-  "what": "Two scripted writers, one working tree (one index) or a git worktree each; scripts/worktree-index-race.py, workflow .github/workflows/worktree-index-race.yml",
+  "what": "Two scripted writers, one working tree (one index) or a git worktree each; scripts/worktree-index-race.py, workflow .github/workflows/worktree-index-race.yml. Runs 41942915096, 41942949001 and 41943066056 are from 2026-11-05 (git 2.56.0, Ubuntu 24.04.5); 45414592762, 45414596513 and 45414600480 repeat the same three configurations on 2026-11-24 (git 2.56.1, Ubuntu 26.04.1).",
   "runs": [
     {
       "run": "https://github.com/heyvaldemar/fleet-ops/actions/runs/41942915096",
@@ -282,6 +282,326 @@
           "commit ref_lock": "fatal: cannot lock ref 'HEAD': is at 8a7eac3c03af59f31e5bbc74bc7159283dc085d7 but expected 312c8c051b3f0ac97ad6f411e8ac7cf185888a5a"
         }
       }
+    },
+    {
+      "run": "https://github.com/heyvaldemar/fleet-ops/actions/runs/45414592762",
+      "commit": "a129c2142c6c4d411b5855c2a4ae5be7a7fe034c",
+      "measured": "2026-11-24T14:29:36Z",
+      "git": "git version 2.56.1",
+      "runner": "Ubuntu 26.04.1 LTS, image ubuntu26 20261116.202.1, 4 CPUs",
+      "params": {
+        "repeats": 10,
+        "commits": 20,
+        "think_ms": 50,
+        "gap_ms": 0,
+        "max_retries": 10,
+        "seed": 20261202
+      },
+      "modes": {
+        "shared": {
+          "attempted": 400,
+          "commits_made": 370,
+          "commits_with_foreign_files": 30,
+          "foreign_files": 30,
+          "repeats_with_a_foreign_commit": 10,
+          "commits_with_the_other_message": 1,
+          "commits_deleting_files": 0,
+          "taken_by_other": 29,
+          "dropped_from_index": 1,
+          "files_never_committed": 1,
+          "files_missing_at_the_end": 1,
+          "index_lock_failures": 23,
+          "ref_lock_failures": 11,
+          "empty_message_aborts": 0,
+          "gave_up": 0,
+          "failed_attempts_by_command": {
+            "add index_lock": 11,
+            "commit index_lock": 12,
+            "commit nothing_to_commit": 30,
+            "commit ref_lock": 11
+          },
+          "land_ms": {
+            "median": 7.7,
+            "p95": 22.6,
+            "max": 48.4,
+            "n": 399
+          }
+        },
+        "worktree": {
+          "attempted": 400,
+          "commits_made": 400,
+          "commits_with_foreign_files": 0,
+          "foreign_files": 0,
+          "repeats_with_a_foreign_commit": 0,
+          "commits_with_the_other_message": 0,
+          "commits_deleting_files": 0,
+          "taken_by_other": 0,
+          "dropped_from_index": 0,
+          "files_never_committed": 0,
+          "files_missing_at_the_end": 0,
+          "index_lock_failures": 0,
+          "ref_lock_failures": 0,
+          "empty_message_aborts": 0,
+          "gave_up": 0,
+          "failed_attempts_by_command": {},
+          "land_ms": {
+            "median": 7.9,
+            "p95": 18.5,
+            "max": 253.4,
+            "n": 400
+          },
+          "merge": {
+            "median_ms": 30.5,
+            "max_ms": 35.4,
+            "conflicts": 0,
+            "nonzero_exits": 0
+          }
+        }
+      },
+      "git_said": {
+        "shared": {
+          "index_lock": {
+            "fatal: Unable to create '<tmp>/repo/.git/index.lock': File exists.": 23
+          },
+          "nothing_to_commit": {
+            "nothing to commit, working tree clean": 29,
+            "nothing added to commit but untracked files present (use \"git add\" to track)": 1
+          },
+          "ref_lock": {
+            "fatal: cannot lock ref 'HEAD': is at af37cb543031f7da5a74bcb078f891b9037fb7bd but expected 599800595eb10e61fbeeec70882d0f45019fcea2": 1,
+            "fatal: cannot lock ref 'HEAD': is at 78261d0cff50189f40f7a0df614572dc74726711 but expected 6c9e8a102e3ee72d4316a3b932d32c5a84112b48": 1,
+            "fatal: cannot lock ref 'HEAD': is at f44f56cae5a836b35abd4615da53fd38e133f0b6 but expected 4745ecae21291785ef234078f3e01d95fa54d2f3": 1,
+            "fatal: cannot lock ref 'HEAD': is at 66a64e66121fd82b064cb7959e1e93e9414a92a8 but expected 99a69c2c1a1018fadf8aff48149aa1a2610d4f89": 1,
+            "fatal: cannot lock ref 'HEAD': is at 61d6c264fee43575899dc6c1c9da850739b01ea4 but expected 998b819c29e7fa9543a3f6c8ee27aa32e904ea30": 1,
+            "fatal: cannot lock ref 'HEAD': is at 685ea1a89b93f3e5c6cde68bdba4a170e1115c08 but expected 67fbbf23328452f6d174d0b0bc06deccdced40d1": 1,
+            "fatal: cannot lock ref 'HEAD': is at d9a284bba40895678f0fc133b74929633161f8d7 but expected 37ce4b1bcaa0d5948b4a8bea5981a419ff197920": 1,
+            "fatal: cannot lock ref 'HEAD': is at cd45715817b9f6182c6b05e2ab8166c592f7c234 but expected c1897f7f87462cffc209876438c2707cad9cefb7": 1,
+            "fatal: cannot lock ref 'HEAD': is at cf0c9b244f0d189a7d56cba273e348037c5264aa but expected 47111b7190f443e7eb916fa96def77d0f8b8f946": 1,
+            "fatal: cannot lock ref 'HEAD': is at 62db7cd49736ef7ef28c130b90a0583600429094 but expected 6704134b469dd149d2b9dae08cb0167006e80c95": 1,
+            "fatal: cannot lock ref 'HEAD': is at 0e30fb1f0387fadb685d12241fff3990ae4b86f2 but expected 866080cc6df11a58a98384d01d77d6dd1c627d68": 1
+          }
+        },
+        "worktree": {}
+      },
+      "note": "freshness rerun, same script and parameters as the 2026-11-05 runs on a newer runner (git 2.56.1, Ubuntu 26.04.1 LTS)"
+    },
+    {
+      "run": "https://github.com/heyvaldemar/fleet-ops/actions/runs/45414596513",
+      "commit": "a129c2142c6c4d411b5855c2a4ae5be7a7fe034c",
+      "measured": "2026-11-24T14:31:01Z",
+      "git": "git version 2.56.1",
+      "runner": "Ubuntu 26.04.1 LTS, image ubuntu26 20261116.202.1, 4 CPUs",
+      "params": {
+        "repeats": 10,
+        "commits": 20,
+        "think_ms": 50,
+        "gap_ms": 200,
+        "max_retries": 10,
+        "seed": 20261202
+      },
+      "modes": {
+        "shared": {
+          "attempted": 400,
+          "commits_made": 307,
+          "commits_with_foreign_files": 303,
+          "foreign_files": 303,
+          "repeats_with_a_foreign_commit": 10,
+          "commits_with_the_other_message": 3,
+          "commits_deleting_files": 0,
+          "taken_by_other": 93,
+          "dropped_from_index": 0,
+          "files_never_committed": 0,
+          "files_missing_at_the_end": 0,
+          "index_lock_failures": 18,
+          "ref_lock_failures": 5,
+          "empty_message_aborts": 0,
+          "gave_up": 0,
+          "failed_attempts_by_command": {
+            "add index_lock": 13,
+            "commit index_lock": 5,
+            "commit nothing_to_commit": 93,
+            "commit ref_lock": 5
+          },
+          "land_ms": {
+            "median": 176.0,
+            "p95": 211.5,
+            "max": 439.3,
+            "n": 400
+          }
+        },
+        "worktree": {
+          "attempted": 400,
+          "commits_made": 400,
+          "commits_with_foreign_files": 0,
+          "foreign_files": 0,
+          "repeats_with_a_foreign_commit": 0,
+          "commits_with_the_other_message": 0,
+          "commits_deleting_files": 0,
+          "taken_by_other": 0,
+          "dropped_from_index": 0,
+          "files_never_committed": 0,
+          "files_missing_at_the_end": 0,
+          "index_lock_failures": 0,
+          "ref_lock_failures": 0,
+          "empty_message_aborts": 0,
+          "gave_up": 0,
+          "failed_attempts_by_command": {},
+          "land_ms": {
+            "median": 209.8,
+            "p95": 223.4,
+            "max": 524.5,
+            "n": 400
+          },
+          "merge": {
+            "median_ms": 36.6,
+            "max_ms": 40.8,
+            "conflicts": 0,
+            "nonzero_exits": 0
+          }
+        }
+      },
+      "git_said": {
+        "shared": {
+          "index_lock": {
+            "fatal: Unable to create '<tmp>/repo/.git/index.lock': File exists.": 18
+          },
+          "nothing_to_commit": {
+            "nothing to commit, working tree clean": 82,
+            "nothing added to commit but untracked files present (use \"git add\" to track)": 11
+          },
+          "ref_lock": {
+            "fatal: cannot lock ref 'HEAD': is at 51d59865cf59238b62b729854d061640d51f5041 but expected 2db0a980405e08d2e9f8ca33e935aacc0527ec86": 1,
+            "fatal: cannot lock ref 'HEAD': is at efa38dc2e6196f02cd75dfe498371a8b9e63c20d but expected 51d59865cf59238b62b729854d061640d51f5041": 1,
+            "fatal: cannot lock ref 'HEAD': is at 623dd894bc622da9b10a62b1f8e4cf61ba3043a5 but expected 944e7bb6ce84ea3dc07dfd733b762fbd96a78acf": 1,
+            "fatal: cannot lock ref 'HEAD': is at fe4e9b8d96a07ca1798989c7fc608fda29f64625 but expected ab2308224dbdbcb88ebb99e96d9e2edbb6aee09d": 1,
+            "fatal: cannot lock ref 'HEAD': is at e2a79908ebcfcede47d8a97f2dd502fdf682fe93 but expected 150c4e5db7e23dd7a21c679ce5de3dd5e128ecc0": 1
+          }
+        },
+        "worktree": {}
+      },
+      "note": "freshness rerun, same script and parameters as the 2026-11-05 runs on a newer runner (git 2.56.1, Ubuntu 26.04.1 LTS)"
+    },
+    {
+      "run": "https://github.com/heyvaldemar/fleet-ops/actions/runs/45414600480",
+      "commit": "a129c2142c6c4d411b5855c2a4ae5be7a7fe034c",
+      "measured": "2026-11-24T14:31:11Z",
+      "git": "git version 2.56.1",
+      "runner": "Ubuntu 26.04.1 LTS, image ubuntu26 20261116.202.1, 4 CPUs",
+      "params": {
+        "repeats": 50,
+        "commits": 20,
+        "think_ms": 50,
+        "gap_ms": 0,
+        "max_retries": 10,
+        "seed": 20261202
+      },
+      "modes": {
+        "shared": {
+          "attempted": 2000,
+          "commits_made": 1882,
+          "commits_with_foreign_files": 115,
+          "foreign_files": 115,
+          "repeats_with_a_foreign_commit": 49,
+          "commits_with_the_other_message": 7,
+          "commits_deleting_files": 0,
+          "taken_by_other": 113,
+          "dropped_from_index": 5,
+          "files_never_committed": 5,
+          "files_missing_at_the_end": 5,
+          "index_lock_failures": 184,
+          "ref_lock_failures": 27,
+          "empty_message_aborts": 3,
+          "gave_up": 0,
+          "failed_attempts_by_command": {
+            "add index_lock": 122,
+            "commit empty_message": 3,
+            "commit index_lock": 62,
+            "commit nothing_to_commit": 118,
+            "commit ref_lock": 27
+          },
+          "land_ms": {
+            "median": 8.7,
+            "p95": 29.3,
+            "max": 90.2,
+            "n": 1995
+          }
+        },
+        "worktree": {
+          "attempted": 2000,
+          "commits_made": 2000,
+          "commits_with_foreign_files": 0,
+          "foreign_files": 0,
+          "repeats_with_a_foreign_commit": 0,
+          "commits_with_the_other_message": 0,
+          "commits_deleting_files": 0,
+          "taken_by_other": 0,
+          "dropped_from_index": 0,
+          "files_never_committed": 0,
+          "files_missing_at_the_end": 0,
+          "index_lock_failures": 0,
+          "ref_lock_failures": 0,
+          "empty_message_aborts": 0,
+          "gave_up": 0,
+          "failed_attempts_by_command": {},
+          "land_ms": {
+            "median": 9.0,
+            "p95": 13.7,
+            "max": 78.6,
+            "n": 2000
+          },
+          "merge": {
+            "median_ms": 35.3,
+            "max_ms": 60.8,
+            "conflicts": 0,
+            "nonzero_exits": 0
+          }
+        }
+      },
+      "git_said": {
+        "shared": {
+          "empty_message": {
+            "Aborting commit due to empty commit message.": 3
+          },
+          "index_lock": {
+            "fatal: Unable to create '<tmp>/repo/.git/index.lock': File exists.": 184
+          },
+          "nothing_to_commit": {
+            "nothing to commit, working tree clean": 101,
+            "nothing added to commit but untracked files present (use \"git add\" to track)": 17
+          },
+          "ref_lock": {
+            "fatal: cannot lock ref 'HEAD': is at b50e0dfa502fa451cbdf54322f5539d04118920e but expected af09c68cab1b3c5a03b64cbd1756ea101818cbb9": 1,
+            "fatal: cannot lock ref 'HEAD': is at d08ba92be98b7e501694230dd5040bff71f4a840 but expected 303f256706d87ed4cb75af9eb4cab76b9b770349": 1,
+            "fatal: cannot lock ref 'HEAD': is at 1c87574ee0cacaf6dedecd87a991f5682c4b838c but expected 0d616c31cc80ba5b21348ad0b9425e3d704f612a": 1,
+            "fatal: cannot lock ref 'HEAD': is at 24e7e7fcb64a1227024553322118aa92962ab9a7 but expected 72b3d133e314b698dbcfcbb3f5ded948fff027fd": 1,
+            "fatal: cannot lock ref 'HEAD': is at 6ef869f3bf819be41f51a165cbebc389706c07e1 but expected 9bdd255994e02b3752539d98d9e3d5e63d5a7ac9": 1,
+            "fatal: cannot lock ref 'HEAD': is at d20fc73f559fbda8ae06e4f6d344cb0819acf04b but expected 7801f7de6b9b679a1ae6c376e22e979f530e5ea9": 1,
+            "fatal: cannot lock ref 'HEAD': is at a3fd9c9e522bc659c79be807c3fb1b5c73bbd6ee but expected 1c01ee8cc4bf2ad97d9ba90219efec509ff0943c": 1,
+            "fatal: cannot lock ref 'HEAD': is at 9e590b6c9ff4372054d03bb87f6f26b317875e2e but expected fe973f8bfc12553238fda30c430215775d794a4b": 1,
+            "fatal: cannot lock ref 'HEAD': is at 25c050dccfca26476cca414e89a9bab65555f871 but expected 5e48db2fad1de9a8b589baf77351703d44dd4997": 1,
+            "fatal: cannot lock ref 'HEAD': is at aa57227f03f3bcf2752681f7188f987b452f4fe5 but expected d72bceb2f19a05f0a4ca8edf9f20fcc3bcab14c2": 1,
+            "fatal: cannot lock ref 'HEAD': is at 7c1eb75c98260ddb54082dd4ff81d38562299651 but expected d06a6e063ab0d7ffaa1a42ddf6285e45920750b8": 1,
+            "fatal: cannot lock ref 'HEAD': is at df40dd47fd6c0ea8bdb58bebbd919f50ab67aa6b but expected a99c0968d3ed4f2bb1d03f59a85f7cba5ea3d268": 1,
+            "fatal: cannot lock ref 'HEAD': is at ad521f12b94b872b598c1764eb56e79a55cdd29c but expected 5b9cc0874689a5d7a297d6075d23e0ec6a8ab1d1": 1,
+            "fatal: cannot lock ref 'HEAD': is at 2dbff593febda5601dd394aa806830a55e70d278 but expected a4b447e016140e98080b675b4ec8c40760031029": 1,
+            "fatal: cannot lock ref 'HEAD': is at 6234eee189f7b5a3d475f5456c36328bae7a2821 but expected 08e853f4ca4a5aa17900aa517074a1195835d78a": 1,
+            "fatal: cannot lock ref 'HEAD': is at 183f503bd29ad0f4272189bf29e16a848e30639a but expected 73b12b1532b4a472b9f8c7a1dedcceb0bb5167be": 1,
+            "fatal: cannot lock ref 'HEAD': is at 0e3a0f4370b507faebe96500aae97cafe1f26306 but expected ca90ea7e383cff7ecaea194549ce058c3203ccbb": 1,
+            "fatal: cannot lock ref 'HEAD': is at a46803c7b287b0353a551e720b79eddcc26b2202 but expected 569504250b634a6623c00d026919fae20c44526a": 1,
+            "fatal: cannot lock ref 'HEAD': is at aaef39dba545d02aadd2a1dccdac9361060e0500 but expected 76f4be0a80ad958d74055a0a4fe65517e5428ba0": 1,
+            "fatal: cannot lock ref 'HEAD': is at ff19670835b431ccfdbc2dc38dfccbd384e39237 but expected acd434044ad46e71ed6a197c194f8105045d72f6": 1,
+            "fatal: cannot lock ref 'HEAD': is at d1ad48a45b41c558539acb16eb1f83903600e083 but expected 2a04bc62e1e8d3e016e945296eaddcf3935506b4": 1,
+            "fatal: cannot lock ref 'HEAD': is at 143125a2eb4a15dcb777680cbedf062e9e3be3f8 but expected fda3305c01f5e74aedc92abd20f55737419f24a2": 1,
+            "fatal: cannot lock ref 'HEAD': is at 061273ab2d1bc93692fb1ddcedc75c4dec7316e8 but expected ca22abae80a787e371f709f3faf5dd2a6e053091": 1,
+            "fatal: cannot lock ref 'HEAD': is at e9d5c85aa97b2e8afb0dd169e636adbdf2f398c3 but expected b210d1b5cd0095536430e9b065d2305edfaf4488": 1,
+            "fatal: cannot lock ref 'HEAD': is at 1c9fb268314fdea7de9b7d962aee951621c97009 but expected a176cb5fda10215065ad91ad8a38b4f845343b3b": 1,
+            "fatal: cannot lock ref 'HEAD': is at 3f43b2f50f7a75644960337088c4f1effadffa25 but expected c1b0cc95de5a9575d33f00e94c7afdc2facc31bb": 1,
+            "fatal: cannot lock ref 'HEAD': is at 8c8c00d38d8cddd7962f03787a7a3bf6ce82276b but expected e22541dd6316bf716de825af25dd7a3398e24b7f": 1
+          }
+        },
+        "worktree": {}
+      },
+      "note": "freshness rerun, same script and parameters as the 2026-11-05 runs on a newer runner (git 2.56.1, Ubuntu 26.04.1 LTS)"
     }
   ],
   "lost_files_in_one_tree": {
