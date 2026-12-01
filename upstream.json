@@ -129,12 +129,12 @@
    "found_in": "kubernetes-oscal-evidence"
   },
   {
-   "url": "https://github.com/google/gvisor/pull/16798#issuecomment-6580957555",
+   "url": "https://github.com/gvisor/gvisor/pull/16798#issuecomment-6580957555",
    "role": "test of the fix on the reproducer",
    "found_in": "kubernetes-ai-agent-sandbox"
   },
   {
-   "url": "https://github.com/google/gvisor/pull/16798#issuecomment-6801968334",
+   "url": "https://github.com/gvisor/gvisor/pull/16798#issuecomment-6801968334",
    "role": "re-test of the revised fix on the reproducer",
    "found_in": "kubernetes-ai-agent-sandbox"
   },
