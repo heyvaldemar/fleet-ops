@@ -182,6 +182,11 @@
    "url": "https://github.com/kubernetes-sigs/kube-network-policies/issues/452",
    "role": "issue with a reproduction",
    "found_in": "netpol-first-instant"
+  },
+  {
+   "url": "https://github.com/open-policy-agent/gatekeeper-library/issues/819",
+   "role": "issue with a reproduction",
+   "found_in": "kubernetes-supply-chain-admission"
   }
  ]
 }
