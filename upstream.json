@@ -186,7 +186,8 @@
   {
    "url": "https://github.com/open-policy-agent/gatekeeper-library/issues/819",
    "role": "issue with a reproduction",
-   "found_in": "kubernetes-supply-chain-admission"
+   "found_in": "kubernetes-supply-chain-admission",
+   "related": "https://github.com/open-policy-agent/gatekeeper-library/pull/820"
   }
  ]
 }
