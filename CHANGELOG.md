@@ -10,6 +10,13 @@ check or a job, a patch fixes one.
 ## [Unreleased]
 
 ### Fixed
+- **A red lint job is no longer a verdict on a pin refresh.** A refresh writes a
+  digest and a changelog line and cannot change what a linter reads. On
+  2026-12-04, 05 and 06 ShellCheck `:stable` gained SC2337, the lint job went red
+  on every push of game-server-wireguard-relay, and the refresh pass reverted its
+  `itzg/minecraft-server` refresh each night. A run whose only red jobs are
+  `Lint ...` now leaves the refresh in place, reports the lint as its own
+  finding, and does not cut a release for it.
 - **The triage no longer erases a commit a person added to a `bump/*` branch.**
   Every run did `checkout -B` and `push -f`, so on 22 November 2026 at 14:59Z
   the docs commit with the `watch_mode` migration note vanished from diun's
