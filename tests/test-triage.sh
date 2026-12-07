@@ -440,6 +440,25 @@ same "the alarm beside a real failure is still a real failure" "no" \
   "$(fo 'Check pinned images for upstream drift,docker compose up + smoke')"
 same "a scan failure is not the alarm either" "no" \
   "$(fo 'Scan pinned upstream image with Trivy (gaseous)')"
+
+echo
+echo "== a lint failure is not a verdict on the image (game relay, 2026-12-06)"
+# ShellCheck :stable gained SC2337 and the lint job went red on every push of
+# game-server-wireguard-relay. A pin refresh cannot change what a linter reads,
+# and each night this pass reverted it.
+lo() { lint_only_failure "$1" && echo yes || echo no; }
+same "the lint job alone is not about the image" "yes" \
+  "$(lo 'Lint shell scripts and workflow YAML')"
+same "a deploy failure beside it is a real failure" "no" \
+  "$(lo 'Lint shell scripts and workflow YAML,docker compose up + smoke')"
+same "a scan failure is not lint" "no" \
+  "$(lo 'Scan pinned upstream image with Trivy (x)')"
+same "an unreadable list is not lint" "no" "$(lo '')"
+same "lint, then the alarm, then a real failure is a real failure" "no" \
+  "$(lo 'Lint shell scripts and workflow YAML,Check pinned images for upstream drift,docker compose up + smoke')"
+same "the other order too" "no" \
+  "$(lo 'docker compose up + smoke,Lint shell scripts and workflow YAML')"
+
 # THE DIRECTION THAT COSTS. Jobs that could not be read must not be waved
 # through as "nothing real failed": a revert thrown away is recoverable, a
 # broken pin left on main is what this whole pass exists to prevent.

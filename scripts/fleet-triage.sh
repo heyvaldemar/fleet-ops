@@ -475,7 +475,7 @@ bump_branch_check() {   # bump_branch_check <repo> <branch>: non-zero when the b
   note "$repo: \`$br\` carries a commit the bump did not make, so it was left as it is; the bump is out of date — merge or drop that branch by hand"
   marker="<!-- fleet-triage: bump out of date -->"
   pr="$(gh pr list --repo "$OWNER/$repo" --head "$br" --state open --json number --jq '.[0].number // empty' 2>/dev/null || true)"
-  if [ -n "$pr" ] && ! gh pr view "$pr" --repo "$OWNER/$repo" --json comments --jq '.comments[].body' 2>/dev/null | grep -qF "$marker"; then
+  if [ -n "$pr" ] && ! gh pr view "$pr" --repo "$OWNER/$repo" --json comments --jq '.comments[].body' 2>/dev/null | grep -F "$marker" >/dev/null; then
     gh pr comment "$pr" --repo "$OWNER/$repo" --body "$marker
 The fleet triage prepared this branch and has stopped updating it: it carries a commit the bump did not make. The bump may be out of date; check the pin against main before merging." >/dev/null 2>&1 || true
   fi
@@ -1329,6 +1329,15 @@ settle_pending() {
         if freshness_only_failure "$red_jobs"; then
           verdict="success"
           note "$repo: the $kind refresh is green — the only red job was [$red_jobs], which is the freshness alarm and not a verdict on what was pushed"
+        elif lint_only_failure "$red_jobs"; then
+          # A refresh writes a digest and a changelog line. It cannot change
+          # what a linter reads, so a red lint job is a verdict on the
+          # repository's scripts, not on the image. 2026-12-04..06: ShellCheck
+          # :stable gained SC2337 and the lint job went red on every push, and
+          # this pass reverted the game relay's refresh each night. Left in
+          # place, not released: nothing here proves the image boots.
+          verdict="neutral"
+          note "$repo: the $kind refresh is left in place — the only red job was [$red_jobs], a lint of this repository's own scripts, which a digest change cannot cause; the lint failure is its own finding, and the refresh is judged as HEAD below"
         fi
       fi
     fi
@@ -1397,6 +1406,19 @@ settle_pending() {
   pending_keep "${keep[@]+"${keep[@]}"}"
 }
 
+lint_only_failure() {
+  # Were the failed jobs of a run NOTHING BUT the linters? Same rule as the
+  # freshness alarm: an empty list is not lint-only, it is unreadable.
+  local names="$1"
+  [ -n "$names" ] || return 1
+  # Read the whole list before judging it: a grep -q at the end of a pipe quits
+  # on the first line, the producer can die of SIGPIPE, and under pipefail the
+  # exit code is then a race (ShellCheck SC2337).
+  local rest
+  rest="$(tr ',' '\n' <<<"$names" | grep -vE '^[[:space:]]*Lint ' | grep -vE '^[[:space:]]*$' || true)"
+  [ -z "$rest" ]
+}
+
 # WHETHER A FAILED SCAN BLAMES THE REGISTRY OR THE IMAGE. Reads a run log on
 # stdin; true means the scan never got the bytes it asked for.
 #
@@ -1420,7 +1442,9 @@ freshness_only_failure() {
   # and a revert is the expensive direction to be wrong in.
   local names="$1"
   [ -n "$names" ] || return 1
-  ! tr ',' '\n' <<<"$names" | grep -viE 'upstream drift' | grep -qvE '^[[:space:]]*$'
+  local rest
+  rest="$(tr ',' '\n' <<<"$names" | grep -viE 'upstream drift' | grep -vE '^[[:space:]]*$' || true)"
+  [ -z "$rest" ]
 }
 
 registry_refused() {
@@ -1975,7 +1999,7 @@ for repo in "${REPOS[@]}"; do
       why="the analysis passed and only GitHub's code-scanning upload failed" ;;
   esac
   if [ -z "$why" ] && (gh run view "$scid" --repo "$OWNER/$repo" --log 2>/dev/null || true) \
-      | grep -qE "scorecard had an error: internal error|githubv4\.Query: Something went wrong"; then
+      | grep -E "scorecard had an error: internal error|githubv4\.Query: Something went wrong" >/dev/null; then
     why="GitHub's API failed, not this repository"
   fi
 
