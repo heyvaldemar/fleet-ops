@@ -37,6 +37,7 @@ kubernetes-oscal-evidence focused
 kubernetes-coder-agent-workspaces focused
 agent-security-benchmark focused
 kubernetes-llm-inference-gateway measured
+one-gpu-agent-evals measured
 cloud-evidence-pack evidence
 helm-charts helm
 heyvaldemar-com none

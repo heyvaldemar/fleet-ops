@@ -58,6 +58,12 @@ NAMED = {
     # Kubernetes on kind again, but the answer is a number: one way of
     # running a workload measured against another under the same load.
     "kubernetes-llm-inference-gateway": "measured",
+    # A number again, but measured outside CI: what one RTX 4090 tells you about
+    # open models behind an agent boundary. Its files are the measured shape
+    # (loadgen/, deploy/), its workflow is e2e.yml's "E2E", and CI recomputes
+    # every number from the published records, with a CPU row on kind. Not
+    # named kubernetes-*, so no suffix could say it.
+    "one-gpu-agent-evals": "measured",
     # No cluster and no cloud account of its own: it reads the flagship's
     # scheduled cloud runs from their signed records and turns each into
     # OSCAL evidence, so its proof is the runs it refuses, not a kind run.

@@ -10,6 +10,12 @@ check or a job, a patch fixes one.
 ## [Unreleased]
 
 ### Fixed
+- **one-gpu-agent-evals is a measured repository, named as one.** Its files
+  are the measured shape (`loadgen/`, `deploy/`) and its workflow is
+  `e2e.yml`, but no name rule could say so, so the heartbeat's conformance run
+  failed every day on "its files are a measured Kubernetes repository, but its
+  name puts it outside those rules". It is listed in `scripts/fleet_kind.py`
+  like `kubernetes-llm-inference-gateway`, and in the kind test.
 - **A red lint job is no longer a verdict on a pin refresh.** A refresh writes a
   digest and a changelog line and cannot change what a linter reads. On
   2026-12-04, 05 and 06 ShellCheck `:stable` gained SC2337, the lint job went red
