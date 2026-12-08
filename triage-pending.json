@@ -1,26 +1,291 @@
 [
   {
-    "repo": "homeassistant-traefik-letsencrypt-docker-compose",
-    "sha": "0179c0b970275f7729238dd6ebf20a49715e1542",
+    "repo": "affine-traefik-letsencrypt-docker-compose",
+    "sha": "fb56a0e561da2199884c5c257c745451a7075806",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T06:37:25Z",
-    "review": "\n## Upstream changes 2026.12.0 -> 2026.12.1\n\n**Verdict:** SAFE TO APPLY \u2014 a patch release of bug fixes and dependency bumps, no breaking changes named, and the image config (user/entrypoint/cmd/ports/volumes/healthcheck/env) is unchanged.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. All version bumps named in the notes (go2rtc, aioproxmox, aiohue, python-homewizard-energy, aioipp, DoorBirdPy, python-duco-connectivity, pyEmby, python-picnic-api2, solarlog_cli, aioswitcher, aioshelly, aioimmich, reolink_aio, infrared-protocols, bosch-shc-camera-client, python-hotspring, knx-frontend, frontend) are bundled Python-dependency bumps inside the `homeassistant/home-assistant` image itself, e.g. `\"Update ghcr.io/alexxit/go2rtc Docker tag to v1.10.0\"` and `\"Bump aioshelly to 14.8.0\"`. None of these are companion services this compose file pins separately (Traefik and the backups sidecar are unaffected), so there is no version mismatch to flag.\n\n### Before applying\n- None required beyond the normal update path (`git pull` / bump `HOMEASSISTANT_IMAGE_VERSION` and recreate). No manual migration, config edit, or backup is called for by this range \u2014 though routine pre-upgrade backups via the existing `backups` service remain good practice.\n\n### Notes read\n- `2026.12.1` (full notes, release range being applied)\n- `2026.12.0` (baseline only, used to confirm nothing in it is a new requirement introduced by this range)\n"
+    "pushed_at": "2026-12-08T19:11:32Z"
   },
   {
-    "repo": "sonarqube-traefik-letsencrypt-docker-compose",
-    "sha": "caffb937b12c6c86a82c36d17e918f5e9137940c",
+    "repo": "anythingllm-traefik-letsencrypt-docker-compose",
+    "sha": "d2acd0303e5a8136afcc9c2e1ded596439623b69",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T06:40:51Z",
-    "review": "\n## Upstream changes 26.11.0.134175-community -> 26.12.0.136340-community\n\n**Verdict:** NEEDS ATTENTION \u2014 no release notes could be read for this version range, so the upgrade's actual content (and any breaking change in it) is unknown; the only confirmed fact is the version bump itself.\n\n### Breaking changes\n- none found in the notes \u2014 the notes were not available (see below). This is not the same as \"none exist\"; treat the range as undocumented.\n\n### Variables\n- none indicated. The compose file's `x-images` default and `.env.example`'s commented `SONARQUBE_IMAGE_VERSION=26.11.0.134175-community` both still reference the old version \u2014 if the operator bumps the pin, the `.env.example` comment should be updated to match the new default for consistency, but this is not a functional requirement.\n\n### Data and dependencies\n- none found in the notes for this range. Already-true baseline (not a change in this upgrade): the compose file pins `postgres:17-alpine` and the template's `SONAR_JDBC_URL` has always pointed at that engine \u2014 this requirement predates the move and is unaffected by it.\n- The registry diff shows only `SONAR_VERSION` changing between the two images; no other environment, user, entrypoint, port, volume or healthcheck difference is reported between the two image configurations, so nothing on that front contradicts the notes.\n\n### Before applying\n- Take a database and data-volume backup before upgrading, as a general precaution for any SonarQube version bump (the template already runs a `backups` service \u2014 confirm a recent successful backup exists in `POSTGRES_BACKUPS_PATH` / `DATA_BACKUPS_PATH` before proceeding).\n- Check SonarQube's own upgrade guide/changelog on sonarsource.com or the SonarQube Community Build release page by hand for this specific range, since neither GitHub releases nor an UPGRADING/BREAKING_CHANGES section were available here. SonarQube major/minor bumps have historically required a one-way database migration triggered on first start after upgrade \u2014 confirm this is not the case for 26.12 before applying to a production instance.\n- Monitor the first start after upgrade (`docker compose logs -f sonarqube`) for migration activity, and do not interrupt it.\n\n### Notes read\n- None. The upstream source states: \"no releases between 26.11.0.134175-community and 26.12.0.136340-community found under SonarSource/sonarqube (80 releases read), and no tag range compared.\" No UPGRADING, BREAKING_CHANGES or CHANGELOG section was supplied either. Check SonarQube's official release notes / \"What's New\" page for the Community Build 26.12 release by hand before applying.\n\n## Upstream changes 26.11.0.134175-community -> 26.12.0.136340-community\n\n**Verdict:** NEEDS ATTENTION \u2014 no release notes could be found for this version range, so the upgrade is going in blind; nothing here is confirmed safe.\n\n### Breaking changes\n- none found in the notes \u2014 the notes for this range are not available (see below). This is not the same as \"no breaking changes exist\"; it means the claim cannot be checked from the given source.\n\n### Variables\n- none found. The only difference the registry reports is the internal `SONAR_VERSION` env value changing from `26.11.0.134175` to `26.12.0.136340`, which just reflects the image tag and requires no action.\n\n### Data and dependencies\n- Already true at the current version (26.11.0.134175), not introduced by this upgrade: the compose file pins Postgres at `17-alpine`, which matches SonarQube's own documented minimum of PostgreSQL 13+. No change to this requirement is indicated anywhere in the (missing) notes.\n- SonarQube upgrades commonly require running the built-in \"database migration\" step on first start after upgrade and can involve non-reversible schema changes. This is a general property of SonarQube minor-version upgrades, not something confirmed by notes for this specific range \u2014 treat it as unverified but expected, and back up before proceeding regardless.\n\n### Before applying\n- Back up the Postgres database and the `sonarqube-data` volume before starting the new image (the `backups` service in this compose file already does this on a schedule \u2014 trigger or confirm a fresh backup manually first).\n- After switching the pin and restarting, watch the `sonarqube` container logs for the database migration step to complete before assuming the upgrade succeeded; do not assume the healthcheck passing means migration finished, since SonarQube can report \"starting\" states during migration.\n- Because no release notes were readable, manually check the official SonarQube 26.12 release notes / \"Upgrade Notes\" page on sonarqube.org or sonarsource.com before applying, specifically for: forced database migration behavior, any change to minimum Postgres version, and any change to the `/api/system/status` healthcheck response (the compose healthcheck depends on the exact string `\"status\":\"UP\"`).\n\n### Notes read\n- Release notes were not available: the supplied source states \"no releases between 26.11.0.134175-community and 26.12.0.136340-community found under SonarSource/sonarqube (80 releases read), and no tag range compared.\" No UPGRADING, BREAKING_CHANGES, or CHANGELOG section was supplied either. The verdict and gaps above follow directly from this absence \u2014 check the vendor's own release/upgrade documentation by hand before applying.\n"
+    "pushed_at": "2026-12-08T19:11:59Z"
   },
   {
-    "repo": "zammad-traefik-letsencrypt-docker-compose",
-    "sha": "48829c04e61009c08b8d436f87da7fe198682310",
+    "repo": "audiobookshelf-traefik-letsencrypt-docker-compose",
+    "sha": "f1bd78e9d08990a6e65e64ee0ae3dcb70f4bee7f",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T06:42:09Z",
-    "review": "\n## Upstream changes 7.2.4 -> 7.3.1\n\n**Verdict:** NEEDS ATTENTION \u2014 no breaking container-level change, but this range (7.3) contains application-behaviour changes that can silently alter data and integration results if not reviewed first.\n\n### Breaking changes\n- Ticket search for customers now matches a narrower set of fields: \"the search now matches only non-internal articles with their attachments and the ticket fields `title`, `number`, `hook_number`, `state.name`, `group.name`, `customer.firstname`, `customer.lastname` and `organization.name`.\" Any `condition`/`filter` outside the allowed set \"returns no result for a customer.\" Affects any integration searching as a customer.\n- SSO header handling changed: \"The login now collects all present sources and answers `401 Unauthorized` when they name different logins.\" The shipped proxy configs \"now also clear the `Remote-User` header next to `X-Forwarded-User`,\" and \"The Docker images rebuild their nginx configuration from the shipped one on every start, so the change applies to them automatically.\" This template runs the `zammad` container's built-in nginx (`zammad-nginx` command), so this applies automatically \u2014 only relevant if the login source is passed via `Remote-User`/`X-Forwarded-User`, which this compose file does not appear to set up.\n- Unprocessable inbound emails no longer create `FailedEmail` records: \"Mail processing now creates a ticket for every email instead... No new `FailedEmail` records are created, so the health check and the system report no longer report new failures.\" Watch for tickets titled `Unprocessable email` instead.\n- Knowledge base search index content changed from HTML-escaped to plain text. Only relevant if Elasticsearch + knowledge base are in use: \"Rebuild the search index after the update: `zammad run rake zammad:searchindex:rebuild`\" \u2014 this compose file has `ZAMMAD_ELASTICSEARCH_ENABLED=true` by default, so this applies.\n- Deleting organizations via API now requires `admin.organization` permission (tightened further from the 7.2 deprecation): \"the endpoint now requires `admin.organization`, and agent tokens receive `403 Forbidden`.\"\n- Indexes on name-like columns (`name`, `login`, `locale`, `alias`) no longer auto-converted to `LOWER()` expression indexes \u2014 relevant only to custom packages/add-ons, not stock Zammad.\n\n### Variables\n- None. No environment variable in the compose file or `.env.example` is renamed, removed, or newly required by these notes.\n\n### Data and dependencies\n- Already true at 7.2.4 (not introduced by this upgrade): PostgreSQL-only backend, Elasticsearch optional-but-enabled-by-default in this template. The notes read do not name a new minimum version for Postgres, Elasticsearch, Redis, or Memcached in the 7.2\u21927.3 range, and WHAT THE IMAGES THEMSELVES DIFFER IN confirms the container's user/entrypoint/command/ports/volumes/healthcheck/environment are unchanged between the two Zammad image builds.\n- If Elasticsearch is enabled (it is, by default: `ELASTICSEARCH_ENABLED: true`), the knowledge base search index must be rebuilt after upgrading, per the note quoted above.\n\n### Before applying\n- Take a database backup before upgrading (standard precaution; the `backup` service in this compose file can be run manually first).\n- If Elasticsearch/knowledge base is in use, run `zammad run rake zammad:searchindex:rebuild` after the upgrade.\n- Review any customer-facing search integrations (REST `GET /api/v1/tickets/search`, GraphQL search) for reliance on fields/conditions outside the new customer-visible set.\n- If relying on the health check or system report to notice unparsable inbound mail, switch to watching for tickets titled `Unprocessable email`; drain any pre-existing `FailedEmail` records with the `zammad:email_parser:failed_email` rake tasks.\n- If any API integration deletes organizations with a token that only has `ticket.agent`, switch it to one with `admin.organization` before upgrading, since this is now enforced rather than deprecated.\n- No .env or compose edits are required \u2014 image pin bump (`ZAMMAD_IMAGE_VERSION`/digest in the `x-images` block) is the only template-level change.\n\n### Notes read\n- 7.3.1 release-notes stub (links only, no inline content beyond headers)\n- 7.2.4 baseline release-notes stub (links only, given as baseline)\n- `BREAKING_CHANGES.md` top section covering \"Upcoming releases,\" \"7.3,\" and \"7.2\" (the 7.2 section is baseline context, not part of this upgrade range, and is excluded from the verdict and breaking-changes list above)\n\n## Upstream changes 7.2.4 -> 7.3.1\n\n**Verdict:** NEEDS ATTENTION \u2014 no breaking engine/version mismatch, but this range changes application behaviour (search, email processing, search index content) that a deployed host must act on before or right after upgrading.\n\n### Breaking changes\n- Ticket search for customer accounts is narrowed to non-internal content and a fixed field list: *\"For the customer access, the search now matches only non-internal articles with their attachments and the ticket fields `title`, `number`, `hook_number`, `state.name`, `group.name`, `customer.firstname`, `customer.lastname` and `organization.name`.\"* Any integration searching as a customer with other fields/terms will silently get fewer or no results.\n- SSO login now rejects conflicting login sources, and the shipped proxy config changes: *\"The Docker images rebuild their nginx configuration from the shipped one on every start, so the change applies to them automatically.\"* Since this compose file runs the official Zammad image unmodified, this applies automatically on upgrade. If your reverse proxy (Traefik here) or any upstream component injects a `Remote-User` header alongside `X-Forwarded-User`, logins will now fail with `401 Unauthorized` instead of silently trusting the wrong header. Worth a check, though Traefik in this stack is not configured to set either header.\n- Unprocessable inbound emails no longer create `FailedEmail` records; they become tickets instead: *\"Mail processing now creates a ticket for every email instead. ... No new `FailedEmail` records are created, so the health check and the system report no longer report new failures.\"* Anyone relying on the health check / monitoring for failed-email detection needs to change what they watch, and old `FailedEmail` records must be drained with the existing rake tasks.\n- Knowledge base search index content changed from HTML-escaped to plain text: *\"Rebuild the search index after the update: `zammad run rake zammad:searchindex:rebuild`\"* \u2014 this is only relevant if Elasticsearch is enabled, which it is in this compose file (`ELASTICSEARCH_ENABLED: true`).\n- Deleting organizations via API now strictly requires `admin.organization` (deprecated since 7.2, enforced now): *\"the endpoint now requires `admin.organization`, and agent tokens receive `403 Forbidden`.\"*\n\n### Variables\n- None. No variable in the compose file or `.env.example` is renamed, removed, or newly required by this range.\n\n### Data and dependencies\n- Elasticsearch 8.19.26 is already pinned in the compose file (`ZAMMAD_ELASTICSEARCH_IMAGE_VERSION:-8.19.26`). The notes for this range don't name a different required engine version, so there is no new mismatch introduced by 7.3.1 \u2014 this is an existing fact, not a change.\n- No irreversible database migration is called out in the notes read for 7.3 or 7.3.1 beyond the usual Rails migrations Zammad runs on start via the `init` container.\n- The WHAT THE IMAGES THEMSELVES DIFFER IN section states the two image configurations are identical in user, entrypoint, command, ports, volumes, healthcheck and environment \u2014 nothing in the compose file needs to change on that account.\n\n### Before applying\n- Take the normal backup (the `backup` service / `zammad-backup` volume) before upgrading, as with any Zammad version bump.\n- After upgrading, if Elasticsearch is enabled (it is, by default here), run `zammad run rake zammad:searchindex:rebuild` to reindex the knowledge base with plain-text content.\n- Export/reprocess any existing `FailedEmail` records with the `zammad:email_parser:failed_email:export_all` / `reprocess_all` rake tasks before relying on the new \"error ticket\" behaviour; switch monitoring to watch for tickets titled `Unprocessable email`.\n- Check whether any customer-facing integration depends on the old, broader ticket search behaviour; update it to the new field list if so.\n- Confirm no proxy/header setup upstream of Traefik injects a client-controllable `Remote-User` header if SSO login (`/auth/sso`) is in use; this stack's own Traefik config does not set it, so this is likely a non-issue here but worth a one-time check.\n\n### Notes read\n- 7.3.1 release notes stub (links only, no inline changes beyond pointers to 7.3.0...7.3.1 diff \u2014 no additional breaking changes beyond what BREAKING_CHANGES.md documents for 7.3).\n- 7.2.4 baseline release notes stub (same, used only as baseline, not as a change in this range).\n- `BREAKING_CHANGES.md`, sections \"Upcoming releases\" (not yet in effect, 7.4/8.0-targeted, excluded from this report), \"## 7.3\" (full), and \"## 7.2\" (full, included where relevant as baseline \u2014 noted above as pre-existing, not new, except the final enforcement of the `admin.organization` requirement on org deletion, which the text itself describes as the final step of a 7.2 deprecation, applying now as of 7.3).\n"
+    "pushed_at": "2026-12-08T19:12:11Z"
+  },
+  {
+    "repo": "authelia-traefik-letsencrypt-docker-compose",
+    "sha": "aac4124023868aed59586481aaddca4f7a0e531c",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:12:24Z"
+  },
+  {
+    "repo": "beszel-traefik-letsencrypt-docker-compose",
+    "sha": "683af588d62a1f70c65a6f8bc94847e1840a8dc3",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:12:42Z"
+  },
+  {
+    "repo": "chatops-privilege-wall",
+    "sha": "1ce301c153ce361a399b73da70117ec54f6eb386",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:13:28Z"
+  },
+  {
+    "repo": "confluence-traefik-letsencrypt-docker-compose",
+    "sha": "f041afbcc173bd93c94787f6b90211375b8becac",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:13:40Z"
+  },
+  {
+    "repo": "dashy-traefik-letsencrypt-docker-compose",
+    "sha": "d9e749bec3902a1f95286408e3f4db43ddf326ba",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:13:53Z"
+  },
+  {
+    "repo": "dify-traefik-letsencrypt-docker-compose",
+    "sha": "ef53e3eaa3a4a75c19fe702564d43700ca962b5f",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:14:38Z"
+  },
+  {
+    "repo": "docmost-traefik-letsencrypt-docker-compose",
+    "sha": "ff5f57c554233a9afa0eacf9ea274488169b30f2",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:14:51Z"
+  },
+  {
+    "repo": "forgejo-traefik-letsencrypt-docker-compose",
+    "sha": "d65939d793508f75f95c060068d832def012da6f",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:15:46Z"
+  },
+  {
+    "repo": "gaseous-server-using-docker-compose",
+    "sha": "08ca8862301771a3698c92dc1b2815dc5655aeb4",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:15:58Z"
+  },
+  {
+    "repo": "ghost-traefik-letsencrypt-docker-compose",
+    "sha": "29eceda96a05f2eed33f35e96c0e1831a8cd7f2b",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:16:12Z"
+  },
+  {
+    "repo": "gitea-traefik-letsencrypt-docker-compose",
+    "sha": "17a084df34ecee2bf6cb02d80f92039634c71c41",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:16:24Z"
+  },
+  {
+    "repo": "gitlab-traefik-letsencrypt-docker-compose",
+    "sha": "53e10e222263fc5a30ef7157ea57ac7afafdeda9",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:16:38Z"
+  },
+  {
+    "repo": "glpi-traefik-letsencrypt-docker-compose",
+    "sha": "62dd17838be7982220ef36a44d81a47eba612181",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:16:49Z"
+  },
+  {
+    "repo": "grafana-traefik-letsencrypt-docker-compose",
+    "sha": "4cbeddb994fa75d507cb4fc5a689e23f82ac5767",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:17:48Z",
+    "review": "\n## Upstream changes 13.3.2 -> 13.4.0\n\n**Verdict:** NEEDS ATTENTION \u2014 a breaking API change in Annotations, plus a deprecated-data-source note worth checking before the next scheduled upgrade; nothing in the notes requires a companion-service version the compose file doesn't already pin.\n\n### Breaking changes\n- **Annotations:** \"Drop deprecated alertId annotations query parameter and add support for alertUID\" ([#135813](https://github.com/grafana/grafana/pull/135813)). Any external tooling, dashboards, or integrations that still query annotations by `alertId` will break; they must use `alertUID` instead.\n- **Tracing:** \"Deprecate the Jaeger exporter\" and \"Deprecate Jaeger text-map propagation\" ([#139739](https://github.com/grafana/grafana/pull/139739), [#139747](https://github.com/grafana/grafana/pull/139747)) \u2014 not a removal yet, but flagged as deprecated in this release; plan migration off Jaeger-based tracing config if in use.\n\n### Variables\n- None. No environment variable in the compose file or `.env.example` is named by the notes as renamed, removed, or newly required.\n\n### Data and dependencies\n- None found in the notes beyond the application itself. The notes name no companion-service (Postgres) version requirement for this range \u2014 the compose file's `postgres:17-alpine` pin is unaffected.\n- No irreversible migration is mentioned for this range.\n\n### Before applying\n- Take the routine backup before any image bump (the `backups` service already does this on its schedule \u2014 confirm a recent successful dump exists in `grafana-database-backups` before upgrading).\n- If anything outside Grafana queries the annotations API with `alertId`, update those callers to `alertUID` before or immediately after the upgrade \u2014 the parameter is dropped, not just deprecated.\n- If Jaeger tracing is configured for this Grafana instance, note the deprecation and begin planning a move to OpenTelemetry/OTLP export; no action is forced yet.\n- No manual migration command, variable edit, or port/volume change is indicated.\n\n### Notes read\n- v13.4.0 (2026-12-08) \u2014 full release notes and CHANGELOG entry.\n- v13.3.2 (2026-11-24) \u2014 baseline release notes (the version currently deployed), read only to establish what was already true before this range.\n- Intervening versions 13.3.3, 13.2.8, 13.1.12, 13.0.15, 12.4.17 appeared in the notes feed as parallel/backport security releases on other branches, not part of the 13.3.2\u219213.4.0 upgrade path, and were not treated as part of this range.\n\n## Upstream changes 13.3.2 -> 13.3.3\n\n**Verdict:** SAFE TO APPLY \u2014 a security and bugfix point release, no breaking changes in this range, no companion-service version requirement introduced, and the image configuration itself differs in nothing (user, entrypoint, command, ports, volumes, healthcheck, environment all identical).\n\n### Breaking changes\n- none found in the notes for this range. The CHANGELOG's only \"Breaking changes\" entry \u2014 `**Plugins marketplace:** rename config.ini section from marketplace to plugins_marketplace` \u2014 belongs to the 13.3.0 block, which is outside 13.3.2 -> 13.3.3 and already in effect at the running version.\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The notes list two CVE fixes (`Security: Fix CVE-2026-111006`, `Security: Fix CVE-2026-88965`) and one bug fix (`**Homepage:** Fix firing alerts failing to load for users in many teams`); none touch database version, migrations, defaults, ports or paths.\n- The compose file pins `postgres:17-alpine` as the companion database; the 13.3.3 notes name no required Postgres version, so there is nothing to reconcile against that pin.\n\n### Before applying\n- None beyond the routine: take the normal Postgres/data volume backup this template already runs via the `backups` service, then let the compose file's pinned digest move from 13.3.2 to 13.3.3 as usual.\n\n### Notes read\n- grafana/grafana release notes and CHANGELOG.md for 13.3.3 and 13.3.2 (the latter as baseline only). Entries for 13.2.x, 13.1.x, 13.0.x, 12.4.x and the full 13.3.0 changelog block were read for context but fall outside the upgraded range and are not reported as changes.\n"
+  },
+  {
+    "repo": "homebox-traefik-letsencrypt-docker-compose",
+    "sha": "e84d6ac1bced9fe64bdeddbe7ce2c15c306e2ffc",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:18:00Z"
+  },
+  {
+    "repo": "homepage-traefik-letsencrypt-docker-compose",
+    "sha": "3b654fc90f6ef999f8ed379c12f26b6ef637d74b",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:18:17Z"
+  },
+  {
+    "repo": "immich-traefik-letsencrypt-docker-compose",
+    "sha": "b584fc2800dcb1287bbbe79c0e134408661f8ccb",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:18:36Z"
+  },
+  {
+    "repo": "jellyfin-traefik-letsencrypt-docker-compose",
+    "sha": "0745a03f57d723c8fea5da26b65dc28190ec8bfa",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:18:49Z"
+  },
+  {
+    "repo": "jira-traefik-letsencrypt-docker-compose",
+    "sha": "104a74a7fe1af011ed7dd4643dd78d3578190488",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:19:02Z"
+  },
+  {
+    "repo": "joomla-traefik-letsencrypt-docker-compose",
+    "sha": "6c2f241a310a0a173a66d5ee9e6b8495f7f876cd",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:19:17Z"
+  },
+  {
+    "repo": "mattermost-traefik-letsencrypt-docker-compose",
+    "sha": "b84ccb5fed90dbfc942779494f9de7bb3ff8e59b",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:19:44Z"
+  },
+  {
+    "repo": "mssql-server-traefik-letsencrypt-docker-compose",
+    "sha": "3b6ee858373c6bd8b3b74fb0877f3339a4e5ba84",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:20:02Z"
+  },
+  {
+    "repo": "nextcloud-onlyoffice-traefik-letsencrypt-docker-compose",
+    "sha": "8462d5f2f2ceb56d48c6d95159afd5f58ffd9f99",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:21:12Z"
+  },
+  {
+    "repo": "nextcloud-traefik-letsencrypt-docker-compose",
+    "sha": "77e298eaee8136f00ea68b95a3009a5c3640c56b",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:21:25Z"
+  },
+  {
+    "repo": "nocodb-traefik-letsencrypt-docker-compose",
+    "sha": "1a1084f63de848c1ba942ee324e9e92864a27490",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:21:38Z"
+  },
+  {
+    "repo": "ollama-traefik-letsencrypt-docker-compose",
+    "sha": "ca0389242a69bd7689c5654437eb98e45442b6de",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:22:24Z",
+    "review": "\n## Upstream changes 0.13.5 -> 0.14.0\n\n**Verdict:** NEEDS ATTENTION \u2014 security fixes are present but unspecified, and several new features assume companion services (Redis, Open Terminal) this template does not run; nothing in the notes blocks an unattended upgrade on its own.\n\n### Breaking changes\n- none named explicitly in the notes as breaking. However: \"**Security Advisory**: This release contains **security fixes**. We **strongly recommend updating** all deployments **as soon as possible**... These fixes are **not listed in this changelog**\" \u2014 the actual security content is undisclosed, so the operator cannot evaluate impact beyond \"update soon.\"\n- \"**Multi-worker startup.** Several workers or replicas can start together after an upgrade adds a default setting. Previously two could try to save it at the same time, causing a duplicate-key error that stopped the container.\" \u2014 this describes a bug *in the 0.13.x line* that is fixed here, not a new risk, but it confirms this upgrade path writes a new default setting into the database on first boot. Single-instance deployments (this template runs one `webui` container) are not at risk of the race itself.\n\n### Variables\n- No renamed, removed, or newly required variables found in the notes.\n- New optional variable mentioned: `DOCLING_API_TIMEOUT` (\"Set 'DOCLING_API_TIMEOUT' in seconds to allow longer conversions or set it to zero to wait indefinitely.\") \u2014 only relevant if Docling document conversion is in use; not present in this template's `.env.example` or compose file, so no action unless the operator has configured Docling separately.\n\n### Data and dependencies\n- The notes repeatedly describe features that behave differently or better **on deployments using Redis** (chat lists, recovering replies, shared chats/notes, Sentinel failover, multi-worker model routing). This compose file runs no Redis service and does not set `REDIS_URL`; these items are simply inapplicable, not a requirement this release introduces.\n- Several features require a separate, non-pinned companion product, **Open Terminal**, at specific minimum versions (0.19.0, 0.18.8, 0.18.7, 0.18.6, 0.18.4). This template does not run or pin Open Terminal at all \u2014 these are optional integrations, not a dependency of the webui/ollama/traefik stack as deployed, so they don't gate the upgrade, but they cannot be used until/unless such a service is added.\n- No new minimum database version is stated for SQLite or PostgreSQL in this range.\n- **Already true at 0.13.5 (not a change in this range):** the 0.13.5 baseline already introduces \"Long chat performance\" message-diff storage and various Redis-aware optimizations; none of that is new in 0.14.0.\n\n### WHAT THE IMAGES THEMSELVES DIFFER IN (authoritative)\n- Only `WEBUI_BUILD_HASH` changed between the two images. No difference in user, entrypoint, command, ports, volumes, healthcheck, or environment defaults. This confirms the compose file's `healthcheck` (`:>/dev/tcp/127.0.0.1/8080`), port 8080, and `/app/backend/data` volume mount remain valid unmodified for 0.14.0.\n\n### Before applying\n- Take a backup before upgrading (the template's `backups` service already does this on a schedule; trigger or confirm a fresh cycle beforehand given the first-boot default-setting write mentioned above).\n- No manual migration command is described in the notes for this range.\n- No `.env` or compose edits are required by the notes themselves.\n- Since the security fixes are undisclosed, treat this as a normal but prompt upgrade rather than a discretionary one.\n\n### Notes read\n- `open-webui/open-webui` release notes for v0.14.0 (the range being applied).\n- `open-webui/open-webui` release notes for v0.13.5, read only as the stated baseline, per instructions.\n- No UPGRADING / BREAKING_CHANGES / CHANGELOG document was supplied separately from the release notes; none was reviewed beyond what is quoted above.\n"
+  },
+  {
+    "repo": "otrs-traefik-letsencrypt-docker-compose",
+    "sha": "1c211a6c6d7d2553cb32557f095850ef92173486",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:22:35Z"
+  },
+  {
+    "repo": "owncloud-traefik-letsencrypt-docker-compose",
+    "sha": "89cd417008d78eb08fe46eb068173a21de57e21b",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:22:48Z"
+  },
+  {
+    "repo": "portainer-traefik-letsencrypt-docker-compose",
+    "sha": "0ee5a37fa1619d1e5ba8944c88c5d75292b805b7",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:22:58Z"
+  },
+  {
+    "repo": "rathena-docker",
+    "sha": "f20a1236415f4bf023d03658f8be97c401c331e9",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:23:14Z"
+  },
+  {
+    "repo": "seafile-traefik-letsencrypt-docker-compose",
+    "sha": "74259c6d05bcae5ce7305ba8312661d718f570d8",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:25:09Z"
+  },
+  {
+    "repo": "sftp-traefik-letsencrypt-docker-compose",
+    "sha": "b23255f5b1a31d2558b23512f9258845b0dbb0f1",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:25:18Z"
+  },
+  {
+    "repo": "uptime-kuma-traefik-letsencrypt-docker-compose",
+    "sha": "d3cd5ee4aef6a9ccffec3c4d61bf132cc45aaed8",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:26:08Z"
+  },
+  {
+    "repo": "vaultwarden-traefik-letsencrypt-docker-compose",
+    "sha": "abef0693d9f080831447b43d28acdc4e82a86825",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:26:18Z"
+  },
+  {
+    "repo": "webrcade-traefik-letsencrypt-docker-compose",
+    "sha": "326ba4db8a6172067c125635d8306b02a88e7aad",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:26:29Z"
+  },
+  {
+    "repo": "wikijs-traefik-letsencrypt-docker-compose",
+    "sha": "8ba8e135c7f27c8be437b929cfd191da1fcacc48",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:26:40Z"
+  },
+  {
+    "repo": "wordpress-traefik-letsencrypt-docker-compose",
+    "sha": "e9d902ecaeb7a099f98cfba63e4e458cdff40cb4",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:26:53Z"
+  },
+  {
+    "repo": "zabbix-traefik-letsencrypt-docker-compose",
+    "sha": "7c9c35e1034da9133684fb869e6b63c4550ecdf5",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-08T19:27:40Z"
   }
 ]
