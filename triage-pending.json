@@ -1,291 +1,41 @@
 [
   {
-    "repo": "affine-traefik-letsencrypt-docker-compose",
-    "sha": "fb56a0e561da2199884c5c257c745451a7075806",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:11:32Z"
-  },
-  {
-    "repo": "anythingllm-traefik-letsencrypt-docker-compose",
-    "sha": "d2acd0303e5a8136afcc9c2e1ded596439623b69",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:11:59Z"
-  },
-  {
-    "repo": "audiobookshelf-traefik-letsencrypt-docker-compose",
-    "sha": "f1bd78e9d08990a6e65e64ee0ae3dcb70f4bee7f",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:12:11Z"
-  },
-  {
-    "repo": "authelia-traefik-letsencrypt-docker-compose",
-    "sha": "aac4124023868aed59586481aaddca4f7a0e531c",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:12:24Z"
-  },
-  {
-    "repo": "beszel-traefik-letsencrypt-docker-compose",
-    "sha": "683af588d62a1f70c65a6f8bc94847e1840a8dc3",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:12:42Z"
-  },
-  {
-    "repo": "chatops-privilege-wall",
-    "sha": "1ce301c153ce361a399b73da70117ec54f6eb386",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:13:28Z"
-  },
-  {
-    "repo": "confluence-traefik-letsencrypt-docker-compose",
-    "sha": "f041afbcc173bd93c94787f6b90211375b8becac",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:13:40Z"
-  },
-  {
-    "repo": "dashy-traefik-letsencrypt-docker-compose",
-    "sha": "d9e749bec3902a1f95286408e3f4db43ddf326ba",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:13:53Z"
-  },
-  {
     "repo": "dify-traefik-letsencrypt-docker-compose",
-    "sha": "ef53e3eaa3a4a75c19fe702564d43700ca962b5f",
+    "sha": "24b0f1b0e611b4bddbec70171e0f1cad86f63ec6",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T19:14:38Z"
-  },
-  {
-    "repo": "docmost-traefik-letsencrypt-docker-compose",
-    "sha": "ff5f57c554233a9afa0eacf9ea274488169b30f2",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:14:51Z"
-  },
-  {
-    "repo": "forgejo-traefik-letsencrypt-docker-compose",
-    "sha": "d65939d793508f75f95c060068d832def012da6f",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:15:46Z"
-  },
-  {
-    "repo": "gaseous-server-using-docker-compose",
-    "sha": "08ca8862301771a3698c92dc1b2815dc5655aeb4",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:15:58Z"
+    "pushed_at": "2026-12-09T04:21:48Z",
+    "review": "\n## Upstream changes 0.6.16 -> 0.6.17\n\n**Verdict:** SAFE TO APPLY \u2014 two small bugfixes, no breaking changes, no variable or dependency changes named in the notes.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The notes name no companion-service version requirement for this range. (The image configurations themselves could not be compared \u2014 see below \u2014 but the release notes alone give no reason to withhold the SAFE verdict.)\n\n### Before applying\n- No manual steps required. The two fixes are narrow:\n  - `fix(runtime): pass the tiktoken cache directory to local plugins` (PR #861) \u2014 relevant if local plugins use tiktoken; this only fixes a missing cache directory being passed through, not a schema or config change.\n  - `fix(cache): stabilize model installation pagination` (PR #868) \u2014 fixes pagination during model installation; no action needed beyond the usual \"watch the plugin_daemon logs after restart.\"\n- Standard rolling restart of the `plugin_daemon` service is sufficient. No volume, migration, or key changes touch this service between 0.6.16 and 0.6.17.\n\n### Notes read\n- 0.6.17 release notes (langgenius/dify-plugin-daemon), compared against 0.6.16 baseline notes, both supplied above.\n- The \"WHAT THE IMAGES THEMSELVES DIFFER IN\" section could not be read (404 from the registry), so the container user/entrypoint/command/ports/volumes/healthcheck/environment comparison that would normally override the notes is unavailable; this verdict rests on the release notes alone.\n"
   },
   {
     "repo": "ghost-traefik-letsencrypt-docker-compose",
-    "sha": "29eceda96a05f2eed33f35e96c0e1831a8cd7f2b",
+    "sha": "aa24bb17fd6aed625f937f55107df68c72f2e7ce",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T19:16:12Z"
-  },
-  {
-    "repo": "gitea-traefik-letsencrypt-docker-compose",
-    "sha": "17a084df34ecee2bf6cb02d80f92039634c71c41",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:16:24Z"
+    "pushed_at": "2026-12-09T04:22:51Z",
+    "review": "\n## Upstream changes 6.81.2 -> 6.82.0\n\n**Verdict:** SAFE TO APPLY \u2014 only bug fixes and additive features are listed, and the registry shows no change beyond the version string.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none \u2014 no renamed, removed or newly required variables in the notes, compose file, or .env.example\n\n### Data and dependencies\n- none. No database version requirement, migration, or port/path change is mentioned. MySQL remains pinned at `8.4-oracle` in the compose file, unaffected by this range.\n\n### Before applying\n- No manual steps required beyond the normal pull/recreate. As routine hygiene, take the usual MySQL + data volume backup (the `backups` service already runs on a schedule) before restarting the `ghost` container.\n\n### Notes read\n- v6.82.0 (2026-12-08) \u2014 the version being moved to\n- v6.81.2 (2026-12-05) \u2014 baseline, read only for context, not treated as a change in this range\n"
   },
   {
     "repo": "gitlab-traefik-letsencrypt-docker-compose",
-    "sha": "53e10e222263fc5a30ef7157ea57ac7afafdeda9",
+    "sha": "c4f4f6a42576368d2a87c71869f37ca1336cb478",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T19:16:38Z"
+    "pushed_at": "2026-12-09T04:23:22Z",
+    "review": "\n## Upstream changes 19.6.2 -> 19.6.3\n\n**Verdict:** NEEDS ATTENTION \u2014 no release notes could be found for this version range, and the registry lookup also failed, so this upgrade cannot be verified by this review; treat it as unvetted until checked by hand.\n\n### Breaking changes\n- none found in the notes \u2014 no notes were available to read (see below), so this is an absence of evidence, not evidence of absence.\n\n### Variables\n- none \u2014 nothing in the compose file or .env.example is implicated by any note, since no notes were retrieved. The compose file's pin (`GITLAB_IMAGE_VERSION:-19.6.2-ee.0`) still needs to be bumped to `19.6.3-ee.0` (or whatever the actual upstream tag is) as part of applying this upgrade; that is a mechanical pin update, not a variable change.\n\n### Data and dependencies\n- The compose file pins `postgres:17` and the stack already runs GitLab against PostgreSQL 17 at the current version (19.6.2) \u2014 this is a pre-existing requirement, not something this range introduces, so it does not drive the verdict here. It is listed only as the baseline in place.\n- No database-version change, migration, or removed default can be confirmed for this range because no release notes were readable.\n\n### Before applying\n- Take a GitLab backup (`gitlab-backup.sh` per this repo's README, or `gitlab-rake gitlab:backup:create`) and confirm `/etc/gitlab` config and secrets are backed up, as a precaution for any GitLab point release.\n- Manually check the GitLab release/upgrade documentation for 19.6.3 before upgrading: the official release post at `about.gitlab.com/releases/` and the upgrade notes at `docs.gitlab.com/update/` (or the `gitlabhq/gitlabhq` repo's `CHANGELOG.md` for the 19.6.3 tag), since neither could be fetched here.\n- Verify the image digest/tag for `gitlab/gitlab-ee:19.6.3-ee.0` exists and update the `GITLAB_IMAGE_VERSION` default (or `GITLAB_IMAGE_TAG` override) in the compose file's `x-images` block accordingly, including its sha256 digest.\n- After upgrading, check GitLab's background migrations have completed (`gitlab-rake gitlab:background_migrations:status` or the admin UI) before considering the upgrade finished, as is standard GitLab practice.\n\n### Notes read\n- None. The upstream source states: \"no releases between 19.6.2 and 19.6.3 found under gitlabhq/gitlabhq (0 releases read), and no tag range compared.\" The registry image-config comparison also failed (\"HTTPError: HTTP Error 404: Not Found\"), so no image-level differences (user, entrypoint, command, ports, volumes, healthcheck, environment) could be checked either. Both sources of truth for this review are unavailable; this report is based solely on the compose file and .env.example as given.\n"
   },
   {
-    "repo": "glpi-traefik-letsencrypt-docker-compose",
-    "sha": "62dd17838be7982220ef36a44d81a47eba612181",
+    "repo": "rocketchat-traefik-letsencrypt-docker-compose",
+    "sha": "51642de3918522c0223527911f788eef4137b183",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T19:16:49Z"
-  },
-  {
-    "repo": "grafana-traefik-letsencrypt-docker-compose",
-    "sha": "4cbeddb994fa75d507cb4fc5a689e23f82ac5767",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:17:48Z",
-    "review": "\n## Upstream changes 13.3.2 -> 13.4.0\n\n**Verdict:** NEEDS ATTENTION \u2014 a breaking API change in Annotations, plus a deprecated-data-source note worth checking before the next scheduled upgrade; nothing in the notes requires a companion-service version the compose file doesn't already pin.\n\n### Breaking changes\n- **Annotations:** \"Drop deprecated alertId annotations query parameter and add support for alertUID\" ([#135813](https://github.com/grafana/grafana/pull/135813)). Any external tooling, dashboards, or integrations that still query annotations by `alertId` will break; they must use `alertUID` instead.\n- **Tracing:** \"Deprecate the Jaeger exporter\" and \"Deprecate Jaeger text-map propagation\" ([#139739](https://github.com/grafana/grafana/pull/139739), [#139747](https://github.com/grafana/grafana/pull/139747)) \u2014 not a removal yet, but flagged as deprecated in this release; plan migration off Jaeger-based tracing config if in use.\n\n### Variables\n- None. No environment variable in the compose file or `.env.example` is named by the notes as renamed, removed, or newly required.\n\n### Data and dependencies\n- None found in the notes beyond the application itself. The notes name no companion-service (Postgres) version requirement for this range \u2014 the compose file's `postgres:17-alpine` pin is unaffected.\n- No irreversible migration is mentioned for this range.\n\n### Before applying\n- Take the routine backup before any image bump (the `backups` service already does this on its schedule \u2014 confirm a recent successful dump exists in `grafana-database-backups` before upgrading).\n- If anything outside Grafana queries the annotations API with `alertId`, update those callers to `alertUID` before or immediately after the upgrade \u2014 the parameter is dropped, not just deprecated.\n- If Jaeger tracing is configured for this Grafana instance, note the deprecation and begin planning a move to OpenTelemetry/OTLP export; no action is forced yet.\n- No manual migration command, variable edit, or port/volume change is indicated.\n\n### Notes read\n- v13.4.0 (2026-12-08) \u2014 full release notes and CHANGELOG entry.\n- v13.3.2 (2026-11-24) \u2014 baseline release notes (the version currently deployed), read only to establish what was already true before this range.\n- Intervening versions 13.3.3, 13.2.8, 13.1.12, 13.0.15, 12.4.17 appeared in the notes feed as parallel/backport security releases on other branches, not part of the 13.3.2\u219213.4.0 upgrade path, and were not treated as part of this range.\n\n## Upstream changes 13.3.2 -> 13.3.3\n\n**Verdict:** SAFE TO APPLY \u2014 a security and bugfix point release, no breaking changes in this range, no companion-service version requirement introduced, and the image configuration itself differs in nothing (user, entrypoint, command, ports, volumes, healthcheck, environment all identical).\n\n### Breaking changes\n- none found in the notes for this range. The CHANGELOG's only \"Breaking changes\" entry \u2014 `**Plugins marketplace:** rename config.ini section from marketplace to plugins_marketplace` \u2014 belongs to the 13.3.0 block, which is outside 13.3.2 -> 13.3.3 and already in effect at the running version.\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The notes list two CVE fixes (`Security: Fix CVE-2026-111006`, `Security: Fix CVE-2026-88965`) and one bug fix (`**Homepage:** Fix firing alerts failing to load for users in many teams`); none touch database version, migrations, defaults, ports or paths.\n- The compose file pins `postgres:17-alpine` as the companion database; the 13.3.3 notes name no required Postgres version, so there is nothing to reconcile against that pin.\n\n### Before applying\n- None beyond the routine: take the normal Postgres/data volume backup this template already runs via the `backups` service, then let the compose file's pinned digest move from 13.3.2 to 13.3.3 as usual.\n\n### Notes read\n- grafana/grafana release notes and CHANGELOG.md for 13.3.3 and 13.3.2 (the latter as baseline only). Entries for 13.2.x, 13.1.x, 13.0.x, 12.4.x and the full 13.3.0 changelog block were read for context but fall outside the upgraded range and are not reported as changes.\n"
-  },
-  {
-    "repo": "homebox-traefik-letsencrypt-docker-compose",
-    "sha": "e84d6ac1bced9fe64bdeddbe7ce2c15c306e2ffc",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:18:00Z"
-  },
-  {
-    "repo": "homepage-traefik-letsencrypt-docker-compose",
-    "sha": "3b654fc90f6ef999f8ed379c12f26b6ef637d74b",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:18:17Z"
-  },
-  {
-    "repo": "immich-traefik-letsencrypt-docker-compose",
-    "sha": "b584fc2800dcb1287bbbe79c0e134408661f8ccb",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:18:36Z"
-  },
-  {
-    "repo": "jellyfin-traefik-letsencrypt-docker-compose",
-    "sha": "0745a03f57d723c8fea5da26b65dc28190ec8bfa",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:18:49Z"
-  },
-  {
-    "repo": "jira-traefik-letsencrypt-docker-compose",
-    "sha": "104a74a7fe1af011ed7dd4643dd78d3578190488",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:19:02Z"
-  },
-  {
-    "repo": "joomla-traefik-letsencrypt-docker-compose",
-    "sha": "6c2f241a310a0a173a66d5ee9e6b8495f7f876cd",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:19:17Z"
-  },
-  {
-    "repo": "mattermost-traefik-letsencrypt-docker-compose",
-    "sha": "b84ccb5fed90dbfc942779494f9de7bb3ff8e59b",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:19:44Z"
-  },
-  {
-    "repo": "mssql-server-traefik-letsencrypt-docker-compose",
-    "sha": "3b6ee858373c6bd8b3b74fb0877f3339a4e5ba84",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:20:02Z"
-  },
-  {
-    "repo": "nextcloud-onlyoffice-traefik-letsencrypt-docker-compose",
-    "sha": "8462d5f2f2ceb56d48c6d95159afd5f58ffd9f99",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:21:12Z"
-  },
-  {
-    "repo": "nextcloud-traefik-letsencrypt-docker-compose",
-    "sha": "77e298eaee8136f00ea68b95a3009a5c3640c56b",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:21:25Z"
-  },
-  {
-    "repo": "nocodb-traefik-letsencrypt-docker-compose",
-    "sha": "1a1084f63de848c1ba942ee324e9e92864a27490",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:21:38Z"
-  },
-  {
-    "repo": "ollama-traefik-letsencrypt-docker-compose",
-    "sha": "ca0389242a69bd7689c5654437eb98e45442b6de",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:22:24Z",
-    "review": "\n## Upstream changes 0.13.5 -> 0.14.0\n\n**Verdict:** NEEDS ATTENTION \u2014 security fixes are present but unspecified, and several new features assume companion services (Redis, Open Terminal) this template does not run; nothing in the notes blocks an unattended upgrade on its own.\n\n### Breaking changes\n- none named explicitly in the notes as breaking. However: \"**Security Advisory**: This release contains **security fixes**. We **strongly recommend updating** all deployments **as soon as possible**... These fixes are **not listed in this changelog**\" \u2014 the actual security content is undisclosed, so the operator cannot evaluate impact beyond \"update soon.\"\n- \"**Multi-worker startup.** Several workers or replicas can start together after an upgrade adds a default setting. Previously two could try to save it at the same time, causing a duplicate-key error that stopped the container.\" \u2014 this describes a bug *in the 0.13.x line* that is fixed here, not a new risk, but it confirms this upgrade path writes a new default setting into the database on first boot. Single-instance deployments (this template runs one `webui` container) are not at risk of the race itself.\n\n### Variables\n- No renamed, removed, or newly required variables found in the notes.\n- New optional variable mentioned: `DOCLING_API_TIMEOUT` (\"Set 'DOCLING_API_TIMEOUT' in seconds to allow longer conversions or set it to zero to wait indefinitely.\") \u2014 only relevant if Docling document conversion is in use; not present in this template's `.env.example` or compose file, so no action unless the operator has configured Docling separately.\n\n### Data and dependencies\n- The notes repeatedly describe features that behave differently or better **on deployments using Redis** (chat lists, recovering replies, shared chats/notes, Sentinel failover, multi-worker model routing). This compose file runs no Redis service and does not set `REDIS_URL`; these items are simply inapplicable, not a requirement this release introduces.\n- Several features require a separate, non-pinned companion product, **Open Terminal**, at specific minimum versions (0.19.0, 0.18.8, 0.18.7, 0.18.6, 0.18.4). This template does not run or pin Open Terminal at all \u2014 these are optional integrations, not a dependency of the webui/ollama/traefik stack as deployed, so they don't gate the upgrade, but they cannot be used until/unless such a service is added.\n- No new minimum database version is stated for SQLite or PostgreSQL in this range.\n- **Already true at 0.13.5 (not a change in this range):** the 0.13.5 baseline already introduces \"Long chat performance\" message-diff storage and various Redis-aware optimizations; none of that is new in 0.14.0.\n\n### WHAT THE IMAGES THEMSELVES DIFFER IN (authoritative)\n- Only `WEBUI_BUILD_HASH` changed between the two images. No difference in user, entrypoint, command, ports, volumes, healthcheck, or environment defaults. This confirms the compose file's `healthcheck` (`:>/dev/tcp/127.0.0.1/8080`), port 8080, and `/app/backend/data` volume mount remain valid unmodified for 0.14.0.\n\n### Before applying\n- Take a backup before upgrading (the template's `backups` service already does this on a schedule; trigger or confirm a fresh cycle beforehand given the first-boot default-setting write mentioned above).\n- No manual migration command is described in the notes for this range.\n- No `.env` or compose edits are required by the notes themselves.\n- Since the security fixes are undisclosed, treat this as a normal but prompt upgrade rather than a discretionary one.\n\n### Notes read\n- `open-webui/open-webui` release notes for v0.14.0 (the range being applied).\n- `open-webui/open-webui` release notes for v0.13.5, read only as the stated baseline, per instructions.\n- No UPGRADING / BREAKING_CHANGES / CHANGELOG document was supplied separately from the release notes; none was reviewed beyond what is quoted above.\n"
-  },
-  {
-    "repo": "otrs-traefik-letsencrypt-docker-compose",
-    "sha": "1c211a6c6d7d2553cb32557f095850ef92173486",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:22:35Z"
-  },
-  {
-    "repo": "owncloud-traefik-letsencrypt-docker-compose",
-    "sha": "89cd417008d78eb08fe46eb068173a21de57e21b",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:22:48Z"
-  },
-  {
-    "repo": "portainer-traefik-letsencrypt-docker-compose",
-    "sha": "0ee5a37fa1619d1e5ba8944c88c5d75292b805b7",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:22:58Z"
-  },
-  {
-    "repo": "rathena-docker",
-    "sha": "f20a1236415f4bf023d03658f8be97c401c331e9",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:23:14Z"
-  },
-  {
-    "repo": "seafile-traefik-letsencrypt-docker-compose",
-    "sha": "74259c6d05bcae5ce7305ba8312661d718f570d8",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:25:09Z"
+    "pushed_at": "2026-12-09T04:26:55Z",
+    "review": "\n## Upstream changes 9.0.1 -> 9.1.0\n\n**Verdict:** NEEDS ATTENTION \u2014 MongoDB engine requirement (`8.0`) is unchanged and matches the compose pin, but this release changes how the server answers HTTP/realtime traffic and alters default link/SAML scheme behavior, which can affect this template's Traefik routing and Site URL setup.\n\n### Breaking changes\n- **Realtime transport narrows to WebSocket only.** From the notes: *\"The realtime connection accepts only WebSocket, so SockJS polling requests return 404, and every realtime call counts against the DDP Rate Limiter settings.\"* Any client, proxy rule, or monitoring check relying on SockJS XHR/polling fallback (`/sockjs`) will break. Traefik itself does not need config changes to pass WebSocket (it already does), but if the operator's firewall, CDN, or custom reverse-proxy rules assumed polling fallback, this removes it.\n- **DDP rate limits now apply universally.** Every method call and subscription, in both monolith and microservices mode, counts against the DDP Rate Limiter. A workspace with many concurrent users or heavy app/integration polling may start hitting limits it didn't before.\n- **`stream-*` methods no longer reachable via REST `method.call`.** Quote: *\"the `stream-*` methods are no longer reachable through the REST `method.call` endpoints.\"* Any integration calling these through REST will fail.\n- **Web client now served from `/bundle/` via Vite, from the server itself.** Quote: *\"the client's files are served from `/bundle/` with a long-lived cache.\"* If any custom Traefik middleware, CSP override, or CDN rule in this deployment hard-coded old client asset paths, it needs checking. The notes say \"work as before\" for CSP/CDN config, so this is informational unless the operator customized paths.\n- **Workspace links now follow Site URL scheme literally, Force SSL no longer rewrites them.** Quote: *\"Stops rewriting `http://` to `https://` in generated workspace links (emails, push notifications, SAML) when 'Force SSL' is enabled; links now use the scheme configured in 'Site URL', so set an `https://` Site URL to get secure links.\"* This compose file sets `ROOT_URL: ${ROCKETCHAT_URL:?set in .env}` and the `.env.example` default is `https://rocketchat.example.com`, which is already https \u2014 but any deployed host that set `ROCKETCHAT_URL` to an `http://` value (relying on Force SSL to rewrite outbound links) will now send insecure links in emails, push notifications, and SAML requests.\n- **Modal API change for npm/app consumers.** Quote: *\"`Modal` no longer accepts `wrapper` or `wrapperFunction`... `GenericModal` no longer accepts `wrapperFunction`.\"* Only relevant to custom apps/frontend code built against these components, not to the stock image.\n\n### Variables\n- New variable **`MOLECULER_ENCRYPTION_SECRET`** (not in this compose file or `.env.example`). Quote: *\"Set the same value on every instance and restart them; microservices deployments ignore it.\"* This compose file runs a single Rocket.Chat replica (monolith, no NATS/TCP transporter configured), so this does not apply to this template as deployed \u2014 no action needed unless the operator later scales to multiple monolith instances.\n- No renamed or removed variables found in the notes affecting `PORT`, `ROOT_URL`, `MONGO_URL`, `MONGO_OPLOG_URL`, `DEPLOY_METHOD`, `Accounts_UseDNSDomainCheck`, or `MESSAGE_MAX_PARSE_LENGTH` \u2014 all already present and unaffected.\n\n### Data and dependencies\n- MongoDB `8.0` requirement is unchanged from 9.0.1 to 9.1.0 and matches the compose pin (`mongo:8.0`) \u2014 already true at the current version, not introduced by this upgrade.\n- Node engine requirement unchanged (`>=22.22.3 <23 || >=24.15.0 <25`).\n- Apps-Engine bumped `1.68.0` -> `1.69.0`; no action needed unless custom apps are pinned to a specific Apps-Engine API version.\n- No irreversible database migration mentioned in the notes.\n\n### What the images themselves differ in\n- Registry reports only: `NODE_VERSION`: `24.22.1` -> `24.22.3`. This matches the notes' own patch entry, *\"Bumps the Node.js runtime in the Docker images to 24.22.3,\"* so notes and image agree here \u2014 no discrepancy to flag.\n- No differences reported for user, entrypoint, command, ports, volumes, healthcheck, or environment between the two images, so the compose file's existing healthcheck (hitting `/api/info` on port 3000) remains valid as-is.\n\n### Before applying\n- Back up the MongoDB volume (`rocketchat-mongodb`) before upgrading, as standard practice for any Rocket.Chat major/minor bump \u2014 the notes don't describe the migration but a version jump touching core serving infrastructure (HTTP/DDP) warrants a safety net.\n- Confirm `ROCKETCHAT_URL` in `.env` is `https://` (it is by default in `.env.example`) before upgrading, since Force SSL no longer upgrades insecure links.\n- After upgrading, verify any integration or script that calls `stream-*` methods through the REST `method.call` endpoint \u2014 it will now fail.\n- Watch DDP Rate Limiter settings if the workspace has many concurrent users or chatty integrations, since all realtime calls now count against it uniformly.\n- No manual migration command is required by the notes.\n\n### Notes read\n- `9.1.0` (final) and all intermediate release-candidate notes `9.1.0-rc.0` through `9.1.0-rc.5`, plus the baseline `9.0.1` release notes, all from `RocketChat/Rocket.Chat`.\n"
   },
   {
     "repo": "sftp-traefik-letsencrypt-docker-compose",
-    "sha": "b23255f5b1a31d2558b23512f9258845b0dbb0f1",
+    "sha": "4c976ea4e76f02c8dd7e9bff11c63915e38687c8",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-08T19:25:18Z"
-  },
-  {
-    "repo": "uptime-kuma-traefik-letsencrypt-docker-compose",
-    "sha": "d3cd5ee4aef6a9ccffec3c4d61bf132cc45aaed8",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:26:08Z"
-  },
-  {
-    "repo": "vaultwarden-traefik-letsencrypt-docker-compose",
-    "sha": "abef0693d9f080831447b43d28acdc4e82a86825",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:26:18Z"
-  },
-  {
-    "repo": "webrcade-traefik-letsencrypt-docker-compose",
-    "sha": "326ba4db8a6172067c125635d8306b02a88e7aad",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:26:29Z"
-  },
-  {
-    "repo": "wikijs-traefik-letsencrypt-docker-compose",
-    "sha": "8ba8e135c7f27c8be437b929cfd191da1fcacc48",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:26:40Z"
-  },
-  {
-    "repo": "wordpress-traefik-letsencrypt-docker-compose",
-    "sha": "e9d902ecaeb7a099f98cfba63e4e458cdff40cb4",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:26:53Z"
-  },
-  {
-    "repo": "zabbix-traefik-letsencrypt-docker-compose",
-    "sha": "7c9c35e1034da9133684fb869e6b63c4550ecdf5",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-08T19:27:40Z"
+    "pushed_at": "2026-12-09T04:27:50Z"
   }
 ]
