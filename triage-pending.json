@@ -1,38 +1,10 @@
 [
   {
-    "repo": "game-server-wireguard-relay-docker-compose",
-    "sha": "350fcca07525cc0a8da5c5b2fae0e4671807c3a0",
+    "repo": "portainer-traefik-letsencrypt-docker-compose",
+    "sha": "630cd4c440ec7fcea544c9e723582e026e978033",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-09T21:52:09Z"
-  },
-  {
-    "repo": "ghost-traefik-letsencrypt-docker-compose",
-    "sha": "34ef9e04cb15f1ee3a1570053dad304c620f1768",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-09T21:52:21Z",
-    "review": "\n## Upstream changes 6.81.2 -> 6.82.0\n\n**Verdict:** SAFE TO APPLY \u2014 only bug fixes and additive features are listed, and the registry shows no change beyond the version string.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none \u2014 no renamed, removed or newly required variables in the notes, compose file, or .env.example\n\n### Data and dependencies\n- none. No database version requirement, migration, or port/path change is mentioned. MySQL remains pinned at `8.4-oracle` in the compose file, unaffected by this range.\n\n### Before applying\n- No manual steps required beyond the normal pull/recreate. As routine hygiene, take the usual MySQL + data volume backup (the `backups` service already runs on a schedule) before restarting the `ghost` container.\n\n### Notes read\n- v6.82.0 (2026-12-08) \u2014 the version being moved to\n- v6.81.2 (2026-12-05) \u2014 baseline, read only for context, not treated as a change in this range\n"
-  },
-  {
-    "repo": "immich-traefik-letsencrypt-docker-compose",
-    "sha": "894e0f66ee8d0b3536328dd5176518657c365477",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-09T21:53:19Z"
-  },
-  {
-    "repo": "mailu-traefik-letsencrypt-docker-compose",
-    "sha": "08ce4e139e152aee18be3c130746ba7c84601c24",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-09T21:54:18Z"
-  },
-  {
-    "repo": "sftp-traefik-letsencrypt-docker-compose",
-    "sha": "79d4b8df16d057f6e2315825ed7fc86a106446aa",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-09T21:59:02Z"
+    "pushed_at": "2026-12-10T08:38:56Z",
+    "review": "\n## Upstream changes 2.45.4 -> 2.45.5\n\n**Verdict:** NEEDS ATTENTION \u2014 no companion-service version mismatch, and the image config itself is unchanged, but this release carries access-control and session-signing behaviour changes that can break existing setups silently if unaddressed.\n\n### Breaking changes\n- Custom templates now follow their access control strictly: \"a non-administrator who created a custom template no longer sees it in the templates list, and can no longer re-fetch it from Git, once its access control is set to administrators only, or restricted to other users or teams.\" Affects any non-admin users who rely on custom templates they created.\n- Consoles/shells behind an HTTPS reverse proxy that rewrites or strips headers can break: \"console, attach and kubectl shell sessions no longer open in Chrome, Edge and other Chromium-based browsers, and Portainer logs `CSRF check failed: cookie-authenticated WebSocket upgrade`.\" This directly applies to this template, which fronts Portainer with Traefik. The note instructs: \"Set `TRUSTED_ORIGINS` to the address users browse to, such as `https://portainer.example.com`, or forward the original `Host` header.\" The compose file's Traefik labels already set `traefik.http.services.portainer-frontend.loadbalancer.passhostheader=true`, which forwards the original Host header, so this template is likely already unaffected \u2014 but it is worth confirming `TRUSTED_ORIGINS` isn't needed given the `PORTAINER_FRONTEND_HOSTNAME` setup.\n- Edge IDs with path operators (e.g. slashes) are now rejected on first connect. Only relevant if using Edge agents with custom Edge IDs; this template's `PORTAINER_EDGE_HOSTNAME` suggests Edge may be in use.\n- New enforcement: \"Changed the Kubernetes agent to act as its own service account only for requests Portainer signs... This needs both Portainer and the agent on 2.45.5, and Portainer logs a warning for each older agent.\" Not applicable here (no Kubernetes agent in this compose file), but flag if Kubernetes environments are managed from this instance.\n- Session/kubeconfig token signing changed to HMAC-SHA384: \"a `KubeSecretKey` set through `PUT /settings` must now be at least 48 bytes.\" Only relevant if a custom `KubeSecretKey` was set via the API; not part of this template's `.env`.\n- Self-signed TLS certs for server/agent change algorithm: \"non-Edge agents generate a new one at every start.\" No effect on this template, which uses Traefik/Let's Encrypt for TLS, not Portainer's internal certs.\n\n### Variables\n- None added, removed or renamed in the compose file or `.env.example`. `TRUSTED_ORIGINS`, mentioned in the notes as a possible requirement, is not currently a variable in `.env.example`; it is only needed if the Host-header symptom above actually occurs (see Before applying).\n\n### Data and dependencies\n- None found in the notes for this range \u2014 no database, cache or search engine version requirement is introduced or raised by 2.45.5. (The compose file has no such companion service for Portainer in any case; the `backups` service uses a pinned `python:3.13-alpine` image untouched by this release.)\n\n### Before applying\n- Confirm the Traefik `passhostheader=true` labels (already present for both `portainer-frontend` and `portainer-edge` routers) are sufficient; after upgrading, test opening a console/exec/attach session in a Chromium-based browser. If it fails with `CSRF check failed: cookie-authenticated WebSocket upgrade`, add a `TRUSTED_ORIGINS` environment variable to the `portainer` service set to `https://${PORTAINER_FRONTEND_HOSTNAME}`.\n- If any non-administrator users created custom templates, check whether those templates' access control is restricted \u2014 they will lose list/re-fetch visibility after the upgrade; re-grant access via an administrator if needed.\n- If Edge agents are connected (the template provisions `PORTAINER_EDGE_HOSTNAME`), check Edge IDs for path operators (slashes) before upgrading; agents with such IDs will fail to connect for the first time post-upgrade. Existing already-associated Edge devices are unaffected.\n- Back up the `portainer-data` volume before upgrading, as routine precaution (the template's own `backups` service already does this on a schedule \u2014 confirm a recent backup exists before proceeding).\n- No manual migration command is specified in the notes for this range.\n\n### Notes read\n- 2.45.5 (2026-12-09) \u2014 full release notes, read in full.\n- 2.45.4 (2026-11-18) \u2014 read as baseline only, per instructions; its breaking changes (Kubernetes permission scoping, network access control, in-app update pull behaviour, GitOps test write-access) are already in effect at the current deployed version and are not part of this upgrade's verdict.\n"
   }
 ]
