@@ -1,1 +1,53 @@
-[]
+[
+  {
+    "repo": "bitbucket-traefik-letsencrypt-docker-compose",
+    "sha": "0c30ae2d2af3c11302b6b9d3fb83c407c0ab1cd5",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-12T22:50:04Z",
+    "review": "\n## Upstream changes 10.5.4 -> 11.0.0\n\n**Verdict:** DO NOT APPLY UNATTENDED \u2014 no upstream release notes were available for this major-version jump, and a Bitbucket major release is exactly where Atlassian tends to drop PostgreSQL version support, require a manual migration step, or deprecate features; none of that can be ruled out here.\n\n### Breaking changes\n- none found in the notes \u2014 no notes were available to read (see Notes read below). Do not take this as \"no breaking changes exist\"; a major version bump (10 -> 11) is Atlassian's own signal for breaking changes, and their release notes live outside GitHub where this review could not reach them.\n\n### Variables\n- none indicated by compose or .env.example diffs between the two versions. The only pin is `BITBUCKET_IMAGE_VERSION` (`.env.example`: `# BITBUCKET_IMAGE_VERSION=10.5.4`) which the host must bump to `11.0.0` (with the matching digest) to perform this upgrade \u2014 that is a mechanical step, not a renamed/removed variable.\n\n### Data and dependencies\n- The image config diff shows the bundled JRE moving `jdk-21.0.13.1+2` -> `jdk-25.0.5.1+2`. This is internal to the image and not itself a host-facing action, but it confirms the runtime underneath Bitbucket changed substantially between these two tags \u2014 consistent with a major version jump and a reason to treat this as more than a patch update.\n- This compose file pins `postgres:17` for the database. Atlassian's Bitbucket compatibility matrix changes supported PostgreSQL versions between major releases; without the upstream release notes there is no confirmation that PostgreSQL 17 is supported by Bitbucket 11.0.0. This is exactly the condition that forces the verdict away from SAFE TO APPLY: the notes that would confirm or rule out this engine version could not be read.\n- No THE RELEASE THE TEMPLATE RUNS NOW section was supplied, so no baseline requirement at 10.5.4 can be distinguished from a new requirement introduced by this range \u2014 treat the PostgreSQL-compatibility question above as fully open.\n\n### Before applying\n- Take a full backup before touching anything: snapshot `bitbucket-postgres` and `bitbucket-data` volumes, or trigger the `backups` service's dump/tar cycle manually and confirm both files are valid before proceeding.\n- Before changing `BITBUCKET_IMAGE_VERSION` to `11.0.0`, manually check Atlassian's own release notes and upgrade guide for Bitbucket 11.0.0 (https://confluence.atlassian.com or the Bitbucket Data Center release notes site) for:\n  - supported PostgreSQL versions (confirm `postgres:17`, pinned in this compose file, is still supported \u2014 if not, the database must be upgraded or downgraded first)\n  - any required manual migration step or one-way database migration\n  - any removed or renamed Java system properties / application properties referenced by this template's environment block (`JDBC_*`, `SERVER_*`, `SETUP_*`)\n  - minimum/maximum supported Java version, since the bundled JDK jumped from 21 to 25 inside the image \u2014 if the template ever overrode `JAVA_VERSION` or injected custom JVM flags outside `JVM_MINIMUM_MEMORY`/`JVM_MAXIMUM_MEMORY`, re-check compatibility\n- After confirming compatibility by hand, update the pin and restart: set `BITBUCKET_IMAGE_VERSION=11.0.0` (with correct digest) in `.env` or the compose `x-images` default, then `docker compose up -d`.\n- Watch the `bitbucket` container's healthcheck and logs through the `start_period` (120s) and beyond \u2014 a failed migration on first boot will not necessarily surface as a crash, just as a container that never becomes healthy.\n\n### Notes read\n- None. Release-notes source was declared \"none\" and the prompt states Atlassian publishes Bitbucket release notes on its own site rather than GitHub, so no UPGRADING/BREAKING_CHANGES/CHANGELOG text could be read for the 10.5.4 -> 11.0.0 range. What should be checked by hand instead is listed above under \"Before applying.\"\n"
+  },
+  {
+    "repo": "confluence-traefik-letsencrypt-docker-compose",
+    "sha": "6b9ad46ddfa0578c5174d7708c4ffc80127cbbed",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-12T22:50:20Z"
+  },
+  {
+    "repo": "game-server-wireguard-relay-docker-compose",
+    "sha": "c8f2ba924d5207515019cdd0fe1c50ebe60a72cc",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-12T22:52:51Z"
+  },
+  {
+    "repo": "humanitz-server-docker-compose",
+    "sha": "d4aa6e08a5b13f0ada7eb8a742863a5e333571ac",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-12T22:53:40Z"
+  },
+  {
+    "repo": "jira-traefik-letsencrypt-docker-compose",
+    "sha": "78367fb264a917aca95b2cd5d4026f523e937104",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-12T22:54:17Z",
+    "review": "\n## Upstream changes 11.3.15 -> 12.0.0\n\n**Verdict:** DO NOT APPLY UNATTENDED \u2014 no upstream release notes were available for this jump, it crosses a major version (11 -> 12), and the image itself now bumps its bundled Java major version (jdk-21 -> jdk-25), none of which this review can confirm is safe without manual checking.\n\n### Breaking changes\n- Not available from the notes (release-notes source: none; Atlassian does not publish these on GitHub). A Jira major-version bump (11.x -> 12.0.0) is very likely to carry breaking changes \u2014 app compatibility, database schema migrations, deprecated API removal \u2014 but nothing can be quoted here because there is no text to quote.\n\n### Variables\n- none found in the notes or in the image diff. `JAVA_VERSION` and `JIRA_VERSION` are image-reported build metadata, not variables consumed by the compose file or `.env.example`.\n\n### Data and dependencies\n- **Image diff (authoritative):** `JAVA_VERSION` changes from `jdk-21.0.13.1+2` to `jdk-25.0.5.1+2` inside the `atlassian/jira-software` image. This is a bundled-JVM major upgrade (21 -> 25) carried silently by the image; it is not mentioned anywhere in notes because there are none. Treat it as a real runtime change: if any custom JVM args, agents, or plugins in this deployment depend on JDK 21 specifically, verify compatibility with JDK 25 before upgrading.\n- **Postgres:** compose pins `postgres:15`. Nothing in the (absent) notes states a minimum database version for 12.0.0, so this is not flagged as a verdict-driving mismatch \u2014 but with no notes to consult, the operator cannot confirm Postgres 15 is still supported at Jira 12.0.0 and must check Atlassian's own supported-platforms page by hand.\n- No healthcheck, port, volume, user, entrypoint or command differences were reported between the two image configurations beyond the two env values above.\n\n### Before applying\n- Take a full backup before upgrading \u2014 both `jira-postgres` (via the `backups` service or a manual `pg_dump`) and the `jira-data` volume. A major-version Jira upgrade commonly runs an irreversible database schema migration on first boot.\n- Check Atlassian's official Jira Software 12.0.0 release notes and upgrade guide directly (https://confluence.atlassian.com or the Jira Software release notes site) before proceeding \u2014 this review had no text to draw from.\n- Confirm Postgres 15 is listed as supported for Jira 12.0.0 in Atlassian's supported platforms documentation.\n- Confirm any installed Jira plugins/add-ons are compatible with Jira 12.0.0 (major version bumps routinely break third-party plugins).\n- After checking the above, test the upgrade on a staging copy of the data before running it against production, given the JDK major bump and the unavailable release notes.\n\n### Notes read\n- None. Release-notes source was explicitly \"none\" \u2014 Atlassian publishes Jira release notes on its own site, not as GitHub releases, so no UPGRADING/BREAKING_CHANGES/CHANGELOG text could be read for the 11.3.15 -> 12.0.0 range. Only the registry image-config diff was available and is reported above as authoritative for its two fields.\n"
+  },
+  {
+    "repo": "kf2-server-docker-compose",
+    "sha": "10a1faed33804eb907b7803155767254521270dd",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-12T22:54:29Z"
+  },
+  {
+    "repo": "tf2-server-docker-compose",
+    "sha": "345abf988b4775a1cdb383d8d476047c781689c0",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-12T23:00:15Z"
+  }
+]
