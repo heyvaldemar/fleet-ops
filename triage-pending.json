@@ -1,10 +1,24 @@
 [
   {
-    "repo": "vein-server-docker-compose",
-    "sha": "031d47ff88cbfd4d725632d9a4aa18c3da2dce33",
+    "repo": "audiobookshelf-traefik-letsencrypt-docker-compose",
+    "sha": "9d999b0245cd03db472bb8781688d474b787e024",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-13T08:15:57Z",
-    "review": "\n## Upstream changes v0.0.4 -> v0.0.5\n\n**Verdict:** SAFE TO APPLY \u2014 the upstream notes for v0.0.5 contain no content beyond the compare link, and the image configurations (user, entrypoint, cmd, ports, volumes, healthcheck, environment) are identical between the two versions.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. No companion service version is named in either release, so the compose file's lack of a separate pin for one is not a mismatch here.\n\n### Before applying\n- None required by this upgrade specifically. As general hygiene before bumping the pin: confirm `vein-server-data` volume exists and is healthy, and that a recent backup via `scripts/backup.sh` is on hand, since the image remains free to pull a newer VEIN game build via SteamCMD on restart regardless of the wrapper image tag (per the compose file's own note that \"a new image tag is a change to the scripts, not a VEIN patch\").\n\n### Notes read\n- v0.0.5 (2026-12-13): body contains only the \"Full Changelog\" compare link, no listed changes.\n- v0.0.4 (2026-09-26): read as baseline only, per instructions; its one item (\"ci: reduce Renovate-driven workflow churn\") is a CI-only change already in effect at the current version and not part of this upgrade.\n"
+    "pushed_at": "2026-12-13T22:23:24Z",
+    "review": "\n## Upstream changes 2.38.0 -> 2.39.0\n\n**Verdict:** SAFE TO APPLY \u2014 bugfixes, security-relevant fixes, and no variable, port, volume, user or companion-service changes found.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none. No new, renamed or removed environment variables are mentioned, and the compose file's `environment:` block (TZ, PORT) and `.env.example` entries are unaffected.\n\n### Data and dependencies\n- none. No database or companion-service version requirement is named in these notes. (The \"new authentication system\" note under \"Important\" is carried over unchanged from v2.26.0, repeated verbatim in both the 2.38.0 and 2.39.0 notes, and is therefore a pre-existing requirement of the current baseline, not something this range introduces.)\n- The registry diff shows only `NODE_VERNO: '24.22.3' -> '24.24.0'`, which matches the notes' internal item \"Pin Node.js 24 in `.nvmrc`, `package.json` engines, and GitHub workflows\" \u2014 a build-tooling change, not something the compose file or operator needs to act on. No disagreement between the notes and the image diff on user, entrypoint, command, ports, volumes, healthcheck or environment.\n\n### Before applying\n- None required beyond the normal routine. Given the fixes to permission and access-control bugs (session sync, playlist/series/library access checks, share-endpoint crash), it's worth confirming after upgrade that existing user sessions and sharing links still behave as expected, but no manual migration or config edit is described in the notes.\n- Routine precaution: the config volume holds `absdatabase.sqlite`; confirm the scheduled backup (sidecar `backups` container, and/or Audiobookshelf's own Settings \u2192 Backups) has a recent successful run before upgrading, as with any upgrade.\n\n### Notes read\n- v2.39.0 (release notes, full body above)\n- v2.38.0 (baseline release notes, read only to establish what is already true at the current version)\n"
+  },
+  {
+    "repo": "game-server-wireguard-relay-docker-compose",
+    "sha": "2d7d26cf53b43d093c3d043338862f31b381d198",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-13T22:25:36Z"
+  },
+  {
+    "repo": "glpi-traefik-letsencrypt-docker-compose",
+    "sha": "331ac6f26f115ed88ee46a2a7b89806b37f1275c",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-13T22:25:45Z"
   }
 ]
