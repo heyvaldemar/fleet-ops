@@ -1,271 +1,42 @@
 [
   {
-    "repo": "affine-traefik-letsencrypt-docker-compose",
-    "sha": "5d248b0baab2869f22c6d0630681fcca490c04fe",
+    "repo": "anythingllm-traefik-letsencrypt-docker-compose",
+    "sha": "8b5b53c3cb8be6a366fe6217b345eb61663193c9",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-16T17:42:58Z"
-  },
-  {
-    "repo": "audiobookshelf-traefik-letsencrypt-docker-compose",
-    "sha": "1788fa93b109be5e452f71f6c3d3a164d77d8c8d",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:43:54Z"
-  },
-  {
-    "repo": "authelia-traefik-letsencrypt-docker-compose",
-    "sha": "1d4cfd170b4fa8aaf2b3b98ba51081c9d1345687",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:44:06Z"
-  },
-  {
-    "repo": "beszel-traefik-letsencrypt-docker-compose",
-    "sha": "cd1b85b62ff5064c98429f02940e235e4ac5b123",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:44:23Z"
-  },
-  {
-    "repo": "chatops-privilege-wall",
-    "sha": "64e0e777971ee5d6bec1ac80a1ba9f7e143de158",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:45:06Z"
-  },
-  {
-    "repo": "confluence-traefik-letsencrypt-docker-compose",
-    "sha": "270272843a1bca5942eb173ff07288ff3a11147d",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:45:17Z"
-  },
-  {
-    "repo": "dashy-traefik-letsencrypt-docker-compose",
-    "sha": "7fbeb63ad6a7c7ae042b3f274fb77e9113f9c4da",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:45:27Z"
-  },
-  {
-    "repo": "docmost-traefik-letsencrypt-docker-compose",
-    "sha": "bd764c9bcf968c097f672d591a7520a33f2c3a92",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:47:00Z"
-  },
-  {
-    "repo": "forgejo-traefik-letsencrypt-docker-compose",
-    "sha": "36ad56d825d166d84b682524015dc0477e218537",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:47:14Z"
-  },
-  {
-    "repo": "gaseous-server-using-docker-compose",
-    "sha": "5a07d1c21cc726ccb936c2f9a49641b619d22ade",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:47:26Z"
+    "pushed_at": "2026-12-17T01:07:43Z",
+    "review": "\n## Upstream changes 1.20.0 -> 1.21.0\n\n**Verdict:** NEEDS ATTENTION \u2014 the upstream release notes for this range could not be read, so there is no documented list of changes to verify against; the only confirmed difference is the version label itself.\n\n### Breaking changes\n- none found in the notes \u2014 the notes were not available (see below), so this is an absence of evidence, not evidence of absence\n\n### Variables\n- none \u2014 nothing in the compose file or .env.example changes as a result of this image bump; no new, renamed or removed variables are indicated by anything available\n\n### Data and dependencies\n- none identified. No companion-service version requirement is named by the (unavailable) release notes, so the compose file's existing pins (Ollama `0.40.22`, no separate database engine \u2014 SQLite + LanceDB inside the AnythingLLM storage volume) are not contradicted by anything in this range\n- The registry diff shows only `env DEPLOYMENT_VERSION: '1.20.0' -> '1.21.0'` \u2014 a self-reported version string, not a functional change to user, entrypoint, command, ports, volumes, healthcheck or environment. No disagreement between notes and image exists here because there are no notes to disagree with\n\n### Before applying\n- Since the notes are missing, check by hand before applying:\n  - The project's GitHub \"Releases\" page and `CHANGELOG` in the anythingllm repo for the 1.21.0 tag specifically, for any migration notes or breaking changes in the server/collector code\n  - Whether 1.21.0 changes anything about the LanceDB vector store format or the SQLite schema (irreversible migrations are the main risk class here) \u2014 take the `anythingllm-backups` volume backup described in this compose file before upgrading regardless\n  - Whether the Chromium-based link collector (noted in this compose file as needing `SYS_ADMIN` to sandbox properly) changed behavior, since that is a known fragile point in this template\n- Standard precaution: take a backup cycle (or trigger one manually) via the `backups` service before bumping `ANYTHINGLLM_IMAGE_VERSION`/the `x-images` pin to 1.21.0, then update the digest in the compose file's `x-images` block (not just the tag) and redeploy\n\n### Notes read\n- GitHub releases for `mintplexlabs/anythingllm` could not be read (HTTP 404). No UPGRADING, BREAKING_CHANGES or CHANGELOG section was supplied for this range either. This report is based solely on the registry image diff and the compose/.env.example files provided.\n\n## Upstream changes 0.40.22 -> 0.40.23\n\n**Verdict:** SAFE TO APPLY \u2014 the notes describe new model support and internal fixes only; the image configuration itself (user, entrypoint, command, ports, volumes, healthcheck, environment) is unchanged between the two versions.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none \u2014 no variable additions, renames or removals are mentioned, and the compose file's `MODELS` / `OLLAMA_INSTALL_MODELS` mechanism is unaffected\n\n### Data and dependencies\n- none. The notes mention no companion-service version requirement (database, cache, search engine) for this range, so the \"no SAFE TO APPLY on unpinned companion version\" rule does not apply here.\n- One item worth flagging as a behaviour change, not a breaking one: \"GGUF models now report an error when a reply is cut off, instead of showing it as complete\" \u2014 a truncated generation will now surface as an error to AnythingLLM instead of silently looking like a finished answer. This is application-level behaviour, not something the compose file or healthcheck needs to change for.\n\n### Before applying\n- No manual steps required. Routine pull-and-restart of the `ollama` service is sufficient.\n- Optional: if you plan to use any of the three newly supported models (nemotron-3.5-decision, clef-2, d3.1-nano), update `OLLAMA_INSTALL_MODELS`/`ANYTHINGLLM_CHAT_MODEL` accordingly \u2014 not required by this upgrade itself.\n\n### Notes read\n- v0.40.23 (2026-12-14) \u2014 the release being moved to\n- v0.40.22 (2026-12-05) \u2014 baseline, the release currently running, read only to confirm nothing it states is newly introduced by this range\n"
   },
   {
     "repo": "ghost-traefik-letsencrypt-docker-compose",
-    "sha": "85f94061b37bbc49a915a95468320b0e0fb5aa7f",
+    "sha": "a217e67f09bbf6af68afc7aad9283c0012ea3089",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-16T17:47:36Z"
+    "pushed_at": "2026-12-17T01:10:15Z",
+    "review": "\n## Upstream changes 6.84.0 -> 6.84.1\n\n**Verdict:** SAFE TO APPLY \u2014 notes describe only minor bug fixes, and the image registry diff shows nothing beyond the version bump.\n\n### Breaking changes\n- none found in the notes (\"This release contains fixes for minor bugs and issues reported by Ghost users.\")\n\n### Variables\n- none \u2014 no variables named in notes or compose/.env.example are affected\n\n### Data and dependencies\n- none introduced by this range. (The compose file already pins MySQL 8.4-oracle at the current version 6.84.0; this is a pre-existing requirement, not something this upgrade adds \u2014 not relevant to the verdict here.)\n\n### Before applying\n- Update the digest/tag pin in the `x-images` block (`ghost:6.84.0@sha256:\u2026` -> `ghost:6.84.1@sha256:\u2026`), and the commented `GHOST_IMAGE_VERSION=6.84.0` reference line in `.env.example` if kept in sync locally.\n- Routine precaution: let the `backups` service complete one cycle, or trigger a manual MySQL + data backup, before restarting `ghost`, as standard practice \u2014 not because this release demands it.\n- No manual migration commands indicated by the notes.\n\n### Notes read\n- v6.84.1 (2026-12-16) \u2014 target version\n- v6.84.0 (2026-12-14) \u2014 baseline, included only as the \"currently running\" reference, not scored into this upgrade's verdict\n"
   },
   {
-    "repo": "gitea-traefik-letsencrypt-docker-compose",
-    "sha": "52a72c08599d28cd32a8ab14d50237ef740366b0",
+    "repo": "ollama-traefik-letsencrypt-docker-compose",
+    "sha": "9656df1a511cfce85c3137c0a9e3851345299233",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-16T17:47:48Z"
-  },
-  {
-    "repo": "gitlab-traefik-letsencrypt-docker-compose",
-    "sha": "46f50eb16317dd36a765f7308d8968ba1195ae15",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:48:03Z"
-  },
-  {
-    "repo": "glpi-traefik-letsencrypt-docker-compose",
-    "sha": "fd9ce9b7de0855084f6584c14dda5e66d031efa9",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:48:12Z"
-  },
-  {
-    "repo": "homeassistant-traefik-letsencrypt-docker-compose",
-    "sha": "b594162af2a87577c26f0b7ee9e0dab5be255cfe",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:48:55Z"
-  },
-  {
-    "repo": "homebox-traefik-letsencrypt-docker-compose",
-    "sha": "6184638dff54bbb4d119300015f653f16787c1f0",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:49:03Z"
-  },
-  {
-    "repo": "homepage-traefik-letsencrypt-docker-compose",
-    "sha": "f37254f0639b736b612fb098a23db794684d8019",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:49:16Z"
-  },
-  {
-    "repo": "immich-traefik-letsencrypt-docker-compose",
-    "sha": "cc2f8ef5d9257df177549c4322f714fd0edc9324",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:49:58Z",
-    "review": "\n## Upstream changes v3.4.2 -> v3.4.3\n\n**Verdict:** NEEDS ATTENTION \u2014 this is a security fix (RCE via exiftool) that should be applied promptly; no companion-service version requirement is introduced, and the image-level diff shows only build metadata changes.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The notes describe a code-level fix only: \"fix(server): ignore exiftool json tags\" (PR #34126), part of \"A critical CVE that allows RCE through exiftool when uploading files has been fixed.\" This is an application-behaviour change (how uploaded file metadata is parsed), not a schema migration, port change, or dependency version bump.\n- The compose file already pins `immich-server` and `immich-machine-learning` to the same tag by design (\"The server and the machine-learning image are one release split across two containers... both version variables carry the same version and move together\"). Nothing in this range changes that requirement \u2014 it is a pre-existing constraint, not introduced by v3.4.3.\n\n### Before applying\n- Bump both `IMMICH_SERVER_IMAGE_VERSION` and `IMMICH_ML_IMAGE_VERSION` (or the `x-images` defaults) to `v3.4.3` together \u2014 never just the machine-learning image, per the compose file's own stated constraint.\n- No manual migration, no config edit, no backup step is called for by these notes beyond routine good practice. Given the CVE is RCE-class, prioritize this update ahead of the normal cadence.\n- Also note \"fix: prometheus exporter listening\" (PR #33480/#34126 area) reappears across several releases in this changelog; it is cosmetic and needs no action.\n\n### Notes read\n- v3.4.3 (2026-12-16) \u2014 the release being moved to.\n- v3.4.2 (2026-11-18) \u2014 baseline, read only to confirm no overlap of requirements.\n- v4.0.0-rc.0/rc.1/rc.2 notes were included in the supplied text but are release-candidate notes for a later major version not in scope for this v3.4.2\u2192v3.4.3 move; not applied to this verdict. (Flagging for awareness only: v4.0.0 will carry multiple breaking API changes when it ships stable \u2014 worth a dedicated review when that time comes, not now.)\n\n## Upstream changes v3.4.2 -> v3.4.3\n\n**Verdict:** NEEDS ATTENTION \u2014 this is a security fix (RCE via exiftool) that should be applied promptly; no companion-service version requirement is introduced, and the image-level diff shows only build metadata changes.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The notes describe a code-level fix only: \"fix(server): ignore exiftool json tags\" (PR #34126), part of \"A critical CVE that allows RCE through exiftool when uploading files has been fixed.\" This is an application-behaviour change (how uploaded file metadata is parsed), not a schema migration, port change, or dependency version bump.\n- The compose file already pins `immich-server` and `immich-machine-learning` to the same tag by design (\"The server and the machine-learning image are one release split across two containers... both version variables carry the same version and move together\"). Nothing in this range changes that requirement \u2014 it is a pre-existing constraint, not introduced by v3.4.3.\n\n### Before applying\n- Bump both `IMMICH_SERVER_IMAGE_VERSION` and `IMMICH_ML_IMAGE_VERSION` (or the `x-images` defaults) to `v3.4.3` together \u2014 never just the machine-learning image, per the compose file's own stated constraint.\n- No manual migration, no config edit, no backup step is called for by these notes beyond routine good practice. Given the CVE is RCE-class, prioritize this update ahead of the normal cadence.\n- Also note \"fix: prometheus exporter listening\" (PR #33480/#34126 area) reappears across several releases in this changelog; it is cosmetic and needs no action.\n\n### Notes read\n- v3.4.3 (2026-12-16) \u2014 the release being moved to.\n- v3.4.2 (2026-11-18) \u2014 baseline, read only to confirm no overlap of requirements.\n- v4.0.0-rc.0/rc.1/rc.2 notes were included in the supplied text but are release-candidate notes for a later major version not in scope for this v3.4.2\u2192v3.4.3 move; not applied to this verdict. (Flagging for awareness only: v4.0.0 will carry multiple breaking API changes when it ships stable \u2014 worth a dedicated review when that time comes, not now.)\n"
-  },
-  {
-    "repo": "jellyfin-traefik-letsencrypt-docker-compose",
-    "sha": "0490e0cc071c0a845f3c39e4235710efdfc63238",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:50:11Z"
-  },
-  {
-    "repo": "joomla-traefik-letsencrypt-docker-compose",
-    "sha": "b1f9eb12bbae284286b5351425ce56c3b4690280",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:50:58Z"
-  },
-  {
-    "repo": "mailu-traefik-letsencrypt-docker-compose",
-    "sha": "21cfc2c8ebe616606e22b79b875e4556064b2427",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:51:49Z"
+    "pushed_at": "2026-12-17T01:14:02Z",
+    "review": "\n## Upstream changes 0.13.5 -> 0.14.0\n\n**Verdict:** NEEDS ATTENTION \u2014 no destructive or forced-migration change found in the notes, but several new features require a companion service (Open Terminal 0.18.4\u20130.19.0+) that this template does not run or pin, and one visible security note demands prompt action.\n\n### Breaking changes\n- none explicitly labeled as such in the notes. However: \"**Security Advisory**: This release contains **security fixes**. We **strongly recommend updating** all deployments **as soon as possible**... These fixes are **not listed in this changelog**.\" This is not a breaking change but is an unscoped, undocumented security fix set \u2014 treat it as mandatory, not optional.\n- Several headline features are gated behind a separate companion tool, Open Terminal, at versions this compose file has no knowledge of or pin for: \"This requires Open Terminal 0.19.0 or later\" (chat tools for coding agents), \"This needs Open Terminal 0.18.7 or later\" (running machine sessions), \"Video needs Open Terminal 0.18.4 or later... and FFmpeg with libx264\" (remote desktop motion), \"with Open Terminal 0.18.6 or later\" (remote terminal paste). This template does not deploy Open Terminal at all, so these are inapplicable rather than breaking \u2014 but note them if the operator's users rely on any machine/terminal connector features added in prior releases.\n\n### Variables\n- none renamed or removed. One new optional variable is introduced by this release and not yet reflected in .env.example: `DOCLING_API_TIMEOUT` \u2014 \"Set 'DOCLING_API_TIMEOUT' in seconds to allow longer conversions or set it to zero to wait indefinitely.\" Only relevant if Docling document conversion is in use; the compose file does not reference Docling at all, so this is a no-op for this template unless the operator has wired up an external Docling service independently.\n\n### Data and dependencies\n- none found that this upgrade introduces. The notes mention PostgreSQL, Redis, and pgvector repeatedly as performance contexts (\"a PostgreSQL test with pgvector\", \"On deployments using Redis...\"), but none of these are stated as new version floors \u2014 they describe optional backends this template doesn't run (it uses SQLite via the `webui-data` volume and the `backups` service's `webui.db` logic).\n- Already true at the current version, not new in this range: the project's project-folder/terminal features already depended on Open Terminal versions as low as 0.17.21\u20130.18.1 per the 0.13.5 baseline notes; this upgrade simply raises some of those floors further (0.18.4, 0.18.6, 0.18.7, 0.19.0) for specific new features. Since the template never pins or deploys Open Terminal, this does not change the verdict.\n\n### WHAT THE IMAGES THEMSELVES DIFFER IN\n- Only `WEBUI_BUILD_HASH` changed between the two images. No difference in user, entrypoint, command, ports, volumes, healthcheck or environment defaults. The compose file's healthcheck (`/dev/tcp/127.0.0.1/8080`), the exposed port 8080, and the `OLLAMA_BASE_URL` environment wiring all remain valid as configured \u2014 nothing here requires a compose edit.\n\n### Before applying\n- Back up the `webui-data` volume (or confirm the `backups` service has produced a recent SQLite + data archive) before rolling forward, as routine practice for any image bump \u2014 the notes describe no irreversible migration, but none of this is independently verified beyond what's quoted above.\n- Update `WEBUI_IMAGE_VERSION` (or the `webui` pin in the compose `x-images` block) to `0.14.0` with its correct digest.\n- Apply promptly given the undisclosed security-fix note; do not treat this as a routine, schedule-at-leisure feature upgrade.\n- If the deployment (or its users) uses Open Terminal for machine/terminal connections, check that it is at least 0.19.0 to retain/gain the new coding-agent and session features described; otherwise no action needed since this template doesn't deploy it.\n\n### Notes read\n- `v0.14.0` (2026-12-07) \u2014 full \"Added\" and \"Fixed\" sections, read in full.\n- `v0.13.5` (2026-11-25) \u2014 read as the stated baseline only, to exclude pre-existing requirements from this range's verdict.\n\n## Upstream changes 0.40.22 -> 0.40.23\n\n**Verdict:** SAFE TO APPLY \u2014 the notes describe new model support and internal fixes only; the image configuration itself (user, entrypoint, command, ports, volumes, healthcheck, environment) is unchanged between the two versions.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none \u2014 no variable additions, renames or removals are mentioned, and the compose file's `MODELS` / `OLLAMA_INSTALL_MODELS` mechanism is unaffected\n\n### Data and dependencies\n- none. The notes mention no companion-service version requirement (database, cache, search engine) for this range, so the \"no SAFE TO APPLY on unpinned companion version\" rule does not apply here.\n- One item worth flagging as a behaviour change, not a breaking one: \"GGUF models now report an error when a reply is cut off, instead of showing it as complete\" \u2014 a truncated generation will now surface as an error to AnythingLLM instead of silently looking like a finished answer. This is application-level behaviour, not something the compose file or healthcheck needs to change for.\n\n### Before applying\n- No manual steps required. Routine pull-and-restart of the `ollama` service is sufficient.\n- Optional: if you plan to use any of the three newly supported models (nemotron-3.5-decision, clef-2, d3.1-nano), update `OLLAMA_INSTALL_MODELS`/`ANYTHINGLLM_CHAT_MODEL` accordingly \u2014 not required by this upgrade itself.\n\n### Notes read\n- v0.40.23 (2026-12-14) \u2014 the release being moved to\n- v0.40.22 (2026-12-05) \u2014 baseline, the release currently running, read only to confirm nothing it states is newly introduced by this range\n"
   },
   {
     "repo": "mattermost-traefik-letsencrypt-docker-compose",
-    "sha": "33fd14ff3e07ff1f3ec05b98bd5c380e642911c7",
+    "sha": "244e1d710dfdca5f2ec6173e542b31710b720de7",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-16T17:52:21Z",
-    "review": "\n## Upstream changes 12.1.1 -> 12.2.0\n\n**Verdict:** SAFE TO APPLY \u2014 the release notes describe only quality-of-life improvements, the one image-level diff found is a benign `PATH`/`SSL_CERT_FILE` cleanup, and no companion-service version requirement is introduced.\n\n### Breaking changes\n- none found in the notes. The only substantive upstream entry in range is: \"Mattermost Platform Release 12.2.0 contains multiple new quality of life improvements.\" No breaking change, migration, or deprecation is called out for 12.2.0, 12.2.0-rc2, or 12.2.0-rc3.\n- The CHANGELOG.md content fetched is just a pointer to external docs (\"Please see Mattermost Changelog ... in product documentation\"), it contains no usable detail for this range.\n\n### Variables\n- none. No new, renamed, or removed environment variables are mentioned in the notes, and the compose file / .env.example need no edits for this range.\n\n### Data and dependencies\n- none introduced by this range. The notes contain no database version requirement, migration, or changed default for 12.2.0.\n- (Baseline, not a change in this range: 12.1.1's own notes mention only security fixes, no dependency requirement to carry forward.)\n\n### WHAT THE IMAGES THEMSELVES DIFFER IN \u2014 verdict-relevant findings\n- `SSL_CERT_FILE` (was `/etc/ssl/certs/ca-certificates.crt`) is removed from the image's environment. Since the compose file does not set or rely on `SSL_CERT_FILE` itself, and Mattermost's outbound TLS verification normally uses the system cert store directly, this is not expected to break anything in this template \u2014 but if a deployment has any custom script or plugin relying on that variable being set inside the container, it will now be absent.\n- `PATH` changed from `/mattermost/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/us...` to `/mattermost/bin:/usr/sbin:/usr/bin:/sbin:/bin`. The `/usr/local/*` directories were dropped. This only matters if an operator execs into the container and runs a binary installed under `/usr/local/{s,}bin` \u2014 the container's own entrypoint and Mattermost binary are unaffected since `/mattermost/bin` is still first on PATH.\n- No differences reported for container user, entrypoint, command, ports, volumes, or healthcheck \u2014 the compose file's definitions for those stand uncontradicted.\n\n### Before applying\n- Normal backup discipline only: the `backups` service in this template already takes a pg_dump + data tarball before any restart; let one cycle complete, or run it manually, before pulling the new image.\n- No manual migration command, no config edit, no .env change required.\n\n### Notes read\n- v12.2.0 (2026-12-09)\n- v12.2.0-rc3 (2026-12-08)\n- v12.2.0-rc2 (2026-12-01)\n- v11.7.16 (2026-12-01) \u2014 not in this upgrade's line (11.x branch), ignored\n- Baseline only, not part of this range: v12.1.1 (2026-12-01)\n- CHANGELOG.md \u2014 read in full (142 of 142 characters); contains no changelog body, only a redirect to external documentation.\n"
+    "pushed_at": "2026-12-17T01:19:53Z",
+    "review": "\n## Upstream changes 12.1.1 -> 12.2.0\n\n**Verdict:** SAFE TO APPLY \u2014 the release notes describe only quality-of-life improvements, the one image-level diff found is a benign `PATH`/`SSL_CERT_FILE` cleanup, and no companion-service version requirement is introduced.\n\n### Breaking changes\n- none found in the notes. The only substantive upstream entry in range is: \"Mattermost Platform Release 12.2.0 contains multiple new quality of life improvements.\" No breaking change, migration, or deprecation is called out for 12.2.0, 12.2.0-rc2, or 12.2.0-rc3.\n- The CHANGELOG.md content fetched is just a pointer to external docs (\"Please see Mattermost Changelog ... in product documentation\"), it contains no usable detail for this range.\n\n### Variables\n- none. No new, renamed, or removed environment variables are mentioned in the notes, and the compose file / .env.example need no edits for this range.\n\n### Data and dependencies\n- none introduced by this range. The notes contain no database version requirement, migration, or changed default for 12.2.0.\n- (Baseline, not a change in this range: 12.1.1's own notes mention only security fixes, no dependency requirement to carry forward.)\n\n### WHAT THE IMAGES THEMSELVES DIFFER IN \u2014 verdict-relevant findings\n- `SSL_CERT_FILE` (was `/etc/ssl/certs/ca-certificates.crt`) is removed from the image's environment. Since the compose file does not set or rely on `SSL_CERT_FILE` itself, and Mattermost's outbound TLS verification normally uses the system cert store directly, this is not expected to break anything in this template \u2014 but if a deployment has any custom script or plugin relying on that variable being set inside the container, it will now be absent.\n- `PATH` changed from `/mattermost/bin:/usr/local/sbin:/usr/local/bin:/usr/sbin:/us...` to `/mattermost/bin:/usr/sbin:/usr/bin:/sbin:/bin`. The `/usr/local/*` directories were dropped. This only matters if an operator execs into the container and runs a binary installed under `/usr/local/{s,}bin` \u2014 the container's own entrypoint and Mattermost binary are unaffected since `/mattermost/bin` is still first on PATH.\n- No differences reported for container user, entrypoint, command, ports, volumes, or healthcheck \u2014 the compose file's definitions for those stand uncontradicted.\n\n### Before applying\n- Normal backup discipline only: the `backups` service in this template already takes a pg_dump + data tarball before any restart; let one cycle complete, or run it manually, before pulling the new image.\n- No manual migration command, no config edit, no .env change required.\n\n### Notes read\n- v12.2.0 (2026-12-09)\n- v12.2.0-rc3 (2026-12-08)\n- v12.2.0-rc2 (2026-12-01)\n- v11.7.16 (2026-12-01) \u2014 not in this upgrade's line (11.x branch), ignored\n- Baseline only, not part of this range: v12.1.1 (2026-12-01)\n- CHANGELOG.md \u2014 read in full (142 of 142 characters); contains no changelog body, only a redirect to external documentation.\n\n## Upstream changes 12.2.0 -> 12.2.1\n\n**Verdict:** SAFE TO APPLY \u2014 the release note body for 12.2.1 carries no content beyond the version header, the image configuration is unchanged in every field that affects deployment, and no companion-service version requirement is introduced.\n\n### Breaking changes\n- none found in the notes. The entry for v12.2.1 reads only: \"Mattermost Platform Release 12.2.1\" \u2014 no described changes, breaking or otherwise.\n\n### Variables\n- none. No variable additions, renames, or removals are mentioned in the notes, and the compose file / .env.example require no edits for this range.\n\n### Data and dependencies\n- none introduced or raised by this range. The notes name no database/cache/search-engine version for 12.2.1.\n- Already true at the current version (12.2.0), not a change in this range: the template already pins `postgres:16` in the compose file, and the 12.2.0 baseline note gives no conflicting requirement.\n\n### Before applying\n- none beyond the routine: take the standard database/volume backup this template already automates (the `backups` service) before any Mattermost upgrade, and watch the container logs on first start as usual.\n\n### Notes read\n- v12.2.1 (2026-12-16) \u2014 body is the single line \"Mattermost Platform Release 12.2.1\"\n- v12.2.0 (2026-12-09) \u2014 baseline, read only to establish pre-existing requirements, none found to differ\n- v12.0.4-rc1 (2026-12-14) \u2014 included in the feed but out of range (lower version number, unrelated pre-release line), not applicable to this upgrade\n- CHANGELOG.md \u2014 present but contains no entries, only a pointer to external documentation at docs.mattermost.com; not usable as a source for this range\n\nA genuine Mattermost 12.2.x release normally ships detailed release notes (security fixes, bug fixes, upgrade notes); the fact that both entries here are empty placeholders means this review is working from a thin source. Treat this as a signal to check the real upstream release page by hand before applying to a fleet, even though nothing in what's provided blocks the upgrade.\n"
   },
   {
-    "repo": "nextcloud-onlyoffice-traefik-letsencrypt-docker-compose",
-    "sha": "08a0633c57f26e174891274b3f5f6db0e35d5595",
+    "repo": "minecraft-server-docker-compose",
+    "sha": "08a68c902989d3905d0c0a36332c469247cd592f",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-16T17:53:51Z"
-  },
-  {
-    "repo": "nextcloud-traefik-letsencrypt-docker-compose",
-    "sha": "12692fb17f1f4939827aa88a23b17f7eca53efd9",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:54:04Z"
-  },
-  {
-    "repo": "nocodb-traefik-letsencrypt-docker-compose",
-    "sha": "18666bf0f4d3f0768a15a7580c3fff5a2d533d0f",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:54:16Z"
-  },
-  {
-    "repo": "otrs-traefik-letsencrypt-docker-compose",
-    "sha": "8e7e07b94038c4d6a56e4f8621f8885a7130e760",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:55:09Z"
-  },
-  {
-    "repo": "owncloud-traefik-letsencrypt-docker-compose",
-    "sha": "a495bc04dd30a84d1ec18566ddee632860e30dba",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:55:23Z"
-  },
-  {
-    "repo": "portainer-traefik-letsencrypt-docker-compose",
-    "sha": "c8aa39ec94434eb36ef3f804c3bd97164b179ca6",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:55:32Z"
-  },
-  {
-    "repo": "rathena-docker",
-    "sha": "e8ea884948d147edaad921ca1caa850f6bbe2234",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:55:49Z"
-  },
-  {
-    "repo": "seafile-traefik-letsencrypt-docker-compose",
-    "sha": "f18f82ebda560b43bafd293907b4eb6515c7c5b9",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:57:32Z"
-  },
-  {
-    "repo": "sftp-traefik-letsencrypt-docker-compose",
-    "sha": "659ee1976f15b9e286c413e5f4f1936c6b54e514",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:57:41Z"
-  },
-  {
-    "repo": "uptime-kuma-traefik-letsencrypt-docker-compose",
-    "sha": "66eb93a94fb85f96a18af943e8f3c19c75c1a24a",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:58:59Z"
-  },
-  {
-    "repo": "vaultwarden-traefik-letsencrypt-docker-compose",
-    "sha": "fc0ab0860f0b6516fac8147fade6ba8c8488fce0",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:59:08Z"
-  },
-  {
-    "repo": "webrcade-traefik-letsencrypt-docker-compose",
-    "sha": "a626327dc7642ec7c39442be377ff7785f67503f",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:59:19Z"
-  },
-  {
-    "repo": "wikijs-traefik-letsencrypt-docker-compose",
-    "sha": "2b06a2c6aa581c87db00165059e3b2cfb04fb587",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T17:59:29Z"
-  },
-  {
-    "repo": "zabbix-docker-compose",
-    "sha": "079bce8d88d72e75ea1fecdae154d5a7f44f96c8",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T18:00:55Z"
-  },
-  {
-    "repo": "zabbix-traefik-letsencrypt-docker-compose",
-    "sha": "2ae9204e7b30ecf7cf9e3e842248635533813006",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T18:01:10Z"
-  },
-  {
-    "repo": "zammad-traefik-letsencrypt-docker-compose",
-    "sha": "394a0aae7b4bed777e63e7571d81f93796a8b40b",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-16T18:02:01Z",
-    "review": "\n## Upstream changes 7.2.4 -> 7.3.1\n\n**Verdict:** NEEDS ATTENTION \u2014 no companion-service version mismatch and no container-level change, but this range (7.3) carries functional breaking changes the application code enforces: a search-index rebuild is required, one integration-facing API behaviour changes, and email-processing failure handling changes.\n\n### Breaking changes\n- **Ticket search now restricts what customers can match against.** \"For the customer access, the search now matches only non-internal articles with their attachments and the ticket fields `title`, `number`, `hook_number`, `state.name`, `group.name`, `customer.firstname`, `customer.lastname` and `organization.name`.\" Affects customer-role searches and any integration searching as a customer via `GET /api/v1/tickets/search` or GraphQL. No reindex needed for this one; agents unaffected.\n- **SSO header handling changed; shipped nginx config now clears `Remote-User`.** \"The shipped `contrib/nginx/zammad.conf`... now also clear the `Remote-User` header next to `X-Forwarded-User`. The Docker images rebuild their nginx configuration from the shipped one on every start, so the change applies to them automatically.\" Only matters if this deployment uses SSO (`X-Forwarded-User`/`Remote-User`) in front of Zammad; this compose template proxies through Traefik without SSO headers configured, so likely inapplicable, but worth confirming.\n- **Unprocessable inbound emails no longer create `FailedEmail` records; they become tickets instead.** \"No new `FailedEmail` records are created, so the health check and the system report no longer report new failures; records that exist before the update are kept and not migrated, and the rake tasks keep working on them.\" Operationally relevant if this host relies on the health check / \"emails that could not be processed\" monitoring to catch mail problems.\n- **Knowledge base search index content format changed (HTML-escaped \u2192 plain text), and the API detail fields change shape.** \"Both texts are now indexed as plain text... Rebuild the search index after the update: `zammad run rake zammad:searchindex:rebuild`\" \u2014 this applies directly since this compose runs Elasticsearch (`ZAMMAD_ELASTICSEARCH_ENABLED: true`).\n- **Deleting organizations via API now requires `admin.organization` (agent-only tokens rejected).** \"That behaviour was deprecated in Zammad 7.2: the endpoint now requires `admin.organization`, and agent tokens receive `403 Forbidden`.\" This took effect at 7.2 already (see baseline note below) \u2014 confirm any integration token used for `DELETE /api/v1/organizations/:id` already has `admin.organization`.\n\n### Variables\n- None. No variable renamed, removed, or newly required by this image upgrade in the compose file or `.env.example`.\n\n### Data and dependencies\n- No database/companion-service version requirement is named by the 7.3 notes. Postgres, Redis, Memcached and Elasticsearch pins in the compose file are untouched by this range.\n- Elasticsearch is already required/enabled in this template (`ZAMMAD_ELASTICSEARCH_ENABLED: true`, image `elasticsearch:8.19.26`) \u2014 this is a pre-existing deployment choice, not something introduced by 7.3, but the mandatory reindex command above only matters because this template runs Elasticsearch.\n- The settings-permission tightening (\"79 settings now require `admin`\") and the backend-class restriction (GHSA-6wx3) are dated to **7.2**, i.e. already in effect at the baseline 7.2.4 this host runs \u2014 not new in this upgrade, listed here only as already-true context.\n\n### Before applying\n- Take a database backup before upgrading (standard practice; the `backup` service in this compose can be run on demand).\n- After the upgrade, rebuild the search index: `zammad run rake zammad:searchindex:rebuild` \u2014 required because of the knowledge base indexing format change, and this template has Elasticsearch enabled.\n- Review the rake task output for any leftover pre-upgrade `FailedEmail` records and process them one last time (`zammad:email_parser:failed_email:export_all` / `:reprocess_all`) since no new ones will be created after upgrading.\n- If any integration or customer-facing tooling relies on ticket search matching internal article content or tags for customer-role users, adjust expectations \u2014 that will stop working.\n- If SSO is used in front of this Zammad instance via a proxy header other than Traefik forwarding `X-Forwarded-User`/`Remote-User`, verify the new strict header-conflict check (`401` on mismatched sources) doesn't break login.\n\n### Notes read\n- `7.3.1` release notes page (no inline content beyond links; changes taken from the linked BREAKING_CHANGES.md)\n- `BREAKING_CHANGES.md`, sections \"## 7.3\" and \"## 7.2\" (7.2 read only as baseline context per instructions; \"## Upcoming releases\" entries for 7.4/8.0 excluded as out of range)\n- `7.2.4` release notes, read only as the baseline this host currently runs\n\n## Upstream changes 7.2.4 -> 7.3.1\n\n**Verdict:** NEEDS ATTENTION \u2014 no companion-version mismatch, but 7.3 ships several behavioural breaking changes (email processing, search indexing, SSO header handling, API permission tightening) that require manual steps before or right after the upgrade.\n\n### Breaking changes\n- **Unprocessable emails no longer create `FailedEmail` records.** From 7.3.1 notes: \"Mail processing now creates a ticket for every email instead... An email that still cannot be processed becomes an error ticket titled `Unprocessable email`... No new `FailedEmail` records are created, so the health check and the system report no longer report new failures; records that exist before the update are kept and not migrated.\" Also: \"`Channel::EmailParser#process` lost its third argument... Calls that still pass three arguments fail with `ArgumentError`.\"\n- **Ticket search for customers is restricted.** \"For the customer access, the search now matches only non-internal articles with their attachments and the ticket fields `title`, `number`, `hook_number`, `state.name`, `group.name`, `customer.firstname`, `customer.lastname` and `organization.name`.\" Integrations searching as a customer relying on broader matches (e.g. email address) will stop finding results that way.\n- **SSO login now rejects conflicting login sources, and shipped nginx/Apache configs clear `Remote-User`.** \"The login now collects all present sources and answers `401 Unauthorized` when they name different logins... The Docker images rebuild their nginx configuration from the shipped one on every start, so the change applies to them automatically.\" This directly affects this Docker-based template: if the reverse proxy/Traefik setup passes a `Remote-User` header for SSO, it must only set one of `Remote-User`/`X-Forwarded-User` going forward.\n- **Knowledge base search index changed from HTML-escaped to plain text (only relevant with Elasticsearch, which this template enables by default).** \"Rebuild the search index after the update: `zammad run rake zammad:searchindex:rebuild`.\" Also changes the shape of `POST /api/v1/knowledge_bases/search` responses (`title`/`body`/`subtitle` now always HTML-escaped; `highlight` key removed from `result`).\n- **Deleting organizations via API now requires `admin.organization` permission** (tokens with only `ticket.agent` get `403 Forbidden`).\n- **Import mode now also enables maintenance mode**, locking out non-`admin.maintenance` users while `import_mode` is on.\n- Several permission-tightening changes land in 7.2 (already current, listed under \"Data and dependencies\" below as baseline, not new in this range) \u2014 not repeated here as new breaks.\n\n### Variables\n- None found in the notes or compose/.env.example affecting this range. No Zammad env var is renamed, removed, or newly required by the 7.3 notes.\n\n### Data and dependencies\n- None of the notes name a specific required version of Postgres, Redis, Memcached or Elasticsearch for 7.3.1; the compose file's pinned companion versions (`postgres:17-alpine`, `redis:7.4`, `memcached:1.6-alpine`, `elasticsearch:8.19.26`) are not contradicted.\n- Already true at 7.2.4 (baseline, not introduced by this upgrade): the settings-permission tightening (`admin.organization` for org deletion deprecation warning, the 79 settings now requiring `admin`, template placeholder restrictions, `PUT /api/v1/settings/{id}` / `PUT /api/v1/online_notifications/{id}` payload restriction, signup-verification session change) \u2014 all filed under the \"7.2\" heading of BREAKING_CHANGES.md, so the template already runs against them.\n- Elasticsearch reindex needed after this upgrade specifically because of the knowledge-base index format change (see above) \u2014 this is a 7.3 change, not pre-existing.\n\n### WHAT THE IMAGES THEMSELVES DIFFER IN\n- The two image configurations are identical in `User`, `Entrypoint`, `Cmd`, `WorkingDir`, `ExposedPorts`, `Volumes`, `Healthcheck`, and environment. No action needed on these points; the compose file's command/entrypoint/port/volume/healthcheck settings remain valid unchanged.\n\n### Before applying\n- Back up the Postgres volume and `zammad-storage` before upgrading (standard precaution; no irreversible migration named in the notes beyond the automatic `FailedEmail`/organization `shared` migrations, which are server-side and automatic).\n- After the upgrade, run `zammad run rake zammad:searchindex:rebuild` in the `railsserver` (or equivalent one-off) container to rebuild the Elasticsearch index for the knowledge base format change.\n- Drain or review existing `FailedEmail` records with the `zammad:email_parser:failed_email:export_all` / `:reprocess_all` rake tasks one last time before/after upgrading, since no new ones will be created \u2014 watch for new tickets titled \"Unprocessable email\" afterward instead.\n- Check whether any custom reverse-proxy or SSO configuration in front of this Traefik template passes a client-controlled `Remote-User` header; if SSO is used, confirm Traefik/upstream config does not forward both `Remote-User` and `X-Forwarded-User` with different values, or logins will start failing with `401`.\n- If any integration deletes organizations via API with an agent-only token, switch it to an account with `admin.organization` before or immediately after the upgrade.\n- If any integration or script calls `Channel::EmailParser#process` directly with three arguments (custom package/add-on), update the call before upgrading.\n\n### Notes read\n- 7.3.1 release page stub (links only, no inline content beyond headers) and the `BREAKING_CHANGES.md` sections headed \"Upcoming releases\", \"7.3\", and \"7.2\" (used only as stated baseline per instructions), read from the top 30000 of 63981 characters, newest first, covering the range 7.2.4 \u2192 7.3.1 (7.3.0 and 7.3.1 are not separately documented in the supplied excerpt; the \"7.3\" heading is treated as covering the full 7.3.x line including 7.3.1).\n"
+    "pushed_at": "2026-12-17T01:20:12Z",
+    "review": "\n## Upstream changes 2026.12.2 -> 2026.12.3\n\n**Verdict:** SAFE TO APPLY \u2014 the only change in the notes is a CI test-entrypoint consolidation, and the image configuration itself is unchanged.\n\n### Breaking changes\n- none found in the notes. The sole entry is `ci: run backup tests through one entrypoint by @NginxL in https://github.com/itzg/docker-mc-backup/pull/344`, a test-infrastructure change with no effect on runtime behaviour.\n\n### Variables\n- none. No variable is renamed, removed, or newly required by this release. (The 2026.12.2 change to `PRUNE_BACKUPS_DAYS` default was introduced before this range and is already reflected in the compose file's `${MINECRAFT_SERVER_PRUNE_BACKUPS_DAYS:-7}`.)\n\n### Data and dependencies\n- none introduced by this range. No database/companion-service version requirement appears in either release's notes, and the compose file pins no such service for this image.\n\n### Before applying\n- None required. Bump `MINECRAFT_SERVER_BACKUP_IMAGE_VERSION` (or the pinned digest in the compose file's `x-images` block) from `2026.12.2` to `2026.12.3` and redeploy; no config, variable, or data changes accompany it.\n\n### Notes read\n- 2026.12.3 (2026-12-16) \u2014 full notes quoted above.\n- 2026.12.2 (2026-12-11) \u2014 read as the baseline per instructions, not as part of this upgrade's change set.\n"
   }
 ]
