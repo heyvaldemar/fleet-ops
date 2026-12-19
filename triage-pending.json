@@ -1,9 +1,241 @@
 [
   {
-    "repo": "owncloud-traefik-letsencrypt-docker-compose",
-    "sha": "f5cb60c7f627ce3f6e3c49f557eb2a781ec4c935",
+    "repo": "affine-traefik-letsencrypt-docker-compose",
+    "sha": "074f333228006ab6d2ad4b25b587121b239d462c",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-18T23:09:54Z"
+    "pushed_at": "2026-12-19T12:51:18Z"
+  },
+  {
+    "repo": "authelia-traefik-letsencrypt-docker-compose",
+    "sha": "addde9248239653c006b2e898a78f302c36027fb",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:52:12Z"
+  },
+  {
+    "repo": "bitbucket-traefik-letsencrypt-docker-compose",
+    "sha": "05c01ea3c2ef79b6df9cd50d17cd79d0ce75d61b",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:52:47Z",
+    "review": "\n## Upstream changes 10.5.4 -> 11.0.0\n\n**Verdict:** DO NOT APPLY UNATTENDED \u2014 no release notes were available for this jump across a major version, and a major version bump in Bitbucket's numbering has historically carried breaking changes (minimum Postgres version, deprecated auth methods, discontinued features). Applying it without reading Atlassian's own upgrade notes first is not safe.\n\n### Breaking changes\n- none found in the notes \u2014 the notes source for this range is explicitly unavailable (\"not available: Atlassian publishes release notes on its own site, not on GitHub\"). This is not the same as \"no breaking changes\"; it means nobody has checked.\n\n### Variables\n- none indicated by the diff supplied. The compose file's `BITBUCKET_IMAGE_VERSION` default moves from `10.5.4` to `11.0.0`-pinned digest, and `.env.example`'s commented example (`BITBUCKET_IMAGE_VERSION=10.5.4`) will be stale after the pin changes, but no renamed/removed/new variable is shown by any source given.\n\n### Data and dependencies\n- **WHAT THE IMAGES THEMSELVES DIFFER IN** shows only `JAVA_VERSION`: `jdk-21.0.13.1+2` -> `jdk-25.0.5.1+2`. This is an internal runtime bump inside the image, bundled by Atlassian; it requires no host action by itself, but it confirms this is a substantial version jump (a 4-major JDK bump is not a patch-level change).\n- No container user, entrypoint, command, ports, volumes, healthcheck or environment differences were reported between the two images apart from the JAVA_VERSION line, so those aspects of the compose file's assumptions (healthcheck on 7990, JDBC env vars, SERVER_* settings) are not contradicted by the registry data.\n- Postgres: the compose file already pins `postgres:17` at the current (10.5.4) version \u2014 this is an existing fact of the current deployment, not something this upgrade introduces, so it does not by itself block the verdict. But because no release notes for 11.0.0 could be read, it is unverified whether Bitbucket 11.0.0 still supports Postgres 17 or requires a newer minimum. That is exactly the kind of requirement this review cannot confirm absent notes, and is why the verdict stands at DO NOT APPLY UNATTENDED rather than SAFE TO APPLY.\n\n### Before applying\n- Read Atlassian's own Bitbucket 11.0 upgrade notes and supported-platforms page (PostgreSQL minimum version, Java requirements, deprecated/removed features, authentication changes) before scheduling this upgrade \u2014 they are not mirrored here and must be fetched from Atlassian's site by hand.\n- Confirm Postgres 17 (already pinned) is listed as supported for Bitbucket 11.0.0.\n- Take a database dump and a data-volume backup before upgrading (the `backups` service already does both; confirm a recent successful backup exists under `bitbucket-database-backups` / `bitbucket-data-backups` before proceeding).\n- Check Atlassian's advisories for any mandatory pre-upgrade step (e.g. running on a minimum prior version before jumping to 11.0.0 \u2014 Atlassian sometimes requires incremental upgrades for major versions).\n- After editing the pin, watch the `bitbucket` container's health endpoint (`7990`) and logs through first startup, since schema migrations on major upgrades can take significantly longer than the `start_period: 120s` healthcheck grace window.\n\n### Notes read\n- None. The upstream release notes for this range could not be read: \"not available: Atlassian publishes release notes on its own site, not on GitHub.\" No UPGRADING, BREAKING_CHANGES or CHANGELOG section was supplied either. Check https://confluence.atlassian.com/bitbucketserver/bitbucket-release-notes directly before upgrading.\n"
+  },
+  {
+    "repo": "confluence-traefik-letsencrypt-docker-compose",
+    "sha": "06d2651babd74b7c3b662f64990f03bf37503db4",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:52:59Z"
+  },
+  {
+    "repo": "docmost-traefik-letsencrypt-docker-compose",
+    "sha": "5b1b4c4dadace111a3fe59d90414e7e93365f4c6",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:54:45Z",
+    "review": "\n## Upstream changes 0.98.1 -> 0.98.2\n\n**Verdict:** SAFE TO APPLY \u2014 a runtime/dependency security update with no application-level or compose-level breaking changes.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The notes state: \"Docmost **v0.98.2** updates the official Docker image to Node.js 26.15.1, which includes upstream security fixes, and updates several dependencies with security fixes.\" This matches the registry diff (`NODE_VERSION`: '26.14.0-0' -> '26.15.1-0'), and names no companion-service version requirement (Postgres/Redis), so the compose file's existing pins (`postgres:16`, `redis:7.4`) are unaffected.\n- No disagreement between the notes and the registry image diff: both point only to the Node.js runtime bump.\n\n### Before applying\n- Pull the new image and restart, per upstream: \"Pull the new image (`docmost/docmost:0.98.2` or `latest`) and restart.\" For this template, bump `DOCMOST_IMAGE_VERSION` (or `DOCMOST_IMAGE_TAG`) in `.env` or the compose `x-images` default to `0.98.2` with its digest, then `docker compose up -d`.\n- No manual migration, backup beyond routine practice, or config edit is required by the notes.\n\n### Notes read\n- v0.98.2 (release notes for this upgrade)\n- v0.98.1 (baseline, read only to confirm nothing in it is newly introduced by this range)\n"
+  },
+  {
+    "repo": "game-server-wireguard-relay-docker-compose",
+    "sha": "03821b293939640ddf61b9abba085c0594bc5f1f",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:54:56Z"
+  },
+  {
+    "repo": "ghost-traefik-letsencrypt-docker-compose",
+    "sha": "00ae251b790d5e7e3550ffd8b38a7ee202f55b81",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:55:20Z",
+    "review": "\n## Upstream changes 6.84.2 -> 6.85.0\n\n**Verdict:** SAFE TO APPLY \u2014 a single additive feature, no breaking changes, no dependency shifts, and the image diff shows nothing beyond the version label.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The only registry-reported difference between the images is `env GHOST_VERSION: '6.84.2' -> '6.85.0'`, which is just the image's self-reported version string, not a behavioural or dependency change.\n- Note for completeness, not part of this upgrade: the 6.84.2 baseline notes record \"Bumped Node.js 26 to 26.15.1 for the JSON.parse vulnerability\" \u2014 the template already runs on that Node build; nothing in 6.85.0 changes it further.\n\n### Before applying\n- None required beyond the normal pull/recreate of the `ghost` service. No backup, migration, or config edit is indicated by this range.\n\n### Notes read\n- v6.85.0 (2026-12-18) \u2014 full text quoted above: \"\u2728 Added Cloudflare challenge support to Portal signup and sign-in\"\n- v6.84.2 (2026-12-17) \u2014 read only as the stated baseline, per instructions\n"
+  },
+  {
+    "repo": "gitea-traefik-letsencrypt-docker-compose",
+    "sha": "0af8c22de167a461a76784a072de7bb13907866c",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:55:32Z"
+  },
+  {
+    "repo": "gitlab-traefik-letsencrypt-docker-compose",
+    "sha": "75ac36a8a3da0431dec08376c0f41b78476c0bea",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:56:07Z",
+    "review": "\n## Upstream changes 19.6.4 -> 19.7.0\n\n**Verdict:** NEEDS ATTENTION \u2014 release notes for this range could not be read, and the registry lookup also failed, so this upgrade cannot be verified from any source; treat it as unvetted until checked by hand.\n\n### Breaking changes\n- none found in the notes \u2014 no release notes were available to read (see below)\n\n### Variables\n- none found in the notes \u2014 nothing in the compose file or .env.example changes mechanically for this range. The version string to move is `GITLAB_IMAGE_VERSION=19.6.4-ee.0` (.env.example) / the `gitlab-image` default in the compose file's `x-images` block, both of which also carry a pinned sha256 digest that must be updated together with the tag.\n\n### Data and dependencies\n- Already true at 19.6.4, not introduced by this range: the compose file runs Postgres with `max_locks_per_transaction=256` and `shared_buffers=256MB`, per the comment \"GitLab's schema load and migrations exhaust PostgreSQL's default lock table ... GitLab's external-database guidance calls for a raised max_locks_per_transaction.\" This is a pre-existing requirement, not a change from this upgrade.\n- Postgres major version is pinned at 17 in the compose file (`postgres-image`). No notes are available to confirm 19.7.0's minimum/maximum supported Postgres version. This cannot be verified either way, so it is flagged under \"before applying\" below rather than driving the verdict (the rule only forces DO NOT APPLY / blocks SAFE TO APPLY when the notes *name* a companion version the compose file doesn't pin \u2014 here there are no notes at all to name one).\n- No image-registry comparison was possible (404), so container user, entrypoint, command, ports, volumes, healthcheck and environment differences between 19.6.4-ee.0 and 19.7.0-ee.0 are unknown and unverified.\n\n### Before applying\n- Take a full GitLab backup (application data + `/etc/gitlab` config + the `gitlab-postgres` volume) before touching the pin, per standard GitLab upgrade practice \u2014 this is not optional when notes are unavailable.\n- Manually check the official GitLab 19.7.0 release post and the GitLab Upgrade docs (docs.gitlab.com \"Upgrading GitLab\") for this specific range, since neither could be fetched here.\n- Check the GitLab-maintained Postgres-version-support matrix for 19.7.0 against the pinned Postgres 17 before rolling forward.\n- Check for any required background migrations or post-upgrade `gitlab-rake` tasks named in GitLab's own upgrade notes for 19.7.0.\n- Confirm whether 19.7.0 changes the minimum supported upgrade path (GitLab sometimes requires stopping at specific versions); do this by hand since the notes are empty.\n- After pinning, update both the tag and the sha256 digest together in the compose file's `x-images` block (or set `GITLAB_IMAGE_TAG`/`GITLAB_IMAGE_VERSION` in `.env`), then re-pull and verify the digest against GitLab's published image manifest.\n\n### Notes read\n- None. The release-notes source reports: \"no releases between 19.6.4 and 19.7.0 found under gitlabhq/gitlabhq (0 releases read), and no tag range compared.\" The registry comparison also failed (\"HTTPError: HTTP Error 404: Not Found\"), so the \"what the images differ in\" section is empty and not available to override or confirm any of the above.\n"
+  },
+  {
+    "repo": "humanitz-server-docker-compose",
+    "sha": "1d5a14dce075fd1377e027742ebd0e6065cd732f",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:56:49Z"
+  },
+  {
+    "repo": "jira-traefik-letsencrypt-docker-compose",
+    "sha": "643980445b3d31608f32af249893008600074928",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:58:18Z",
+    "review": "\n## Upstream changes 11.3.15 -> 12.0.0\n\n**Verdict:** DO NOT APPLY UNATTENDED \u2014 no upstream release notes are available for this jump, and 11\u219212 is a major version boundary for Jira, which historically carries forced database-driver, platform or Java requirement changes that this review cannot confirm are satisfied.\n\n### Breaking changes\n- none found in the notes \u2014 the release-notes source is explicitly \"none\" (Atlassian does not publish these on GitHub). No breaking-change content could be read at all. A major version bump (11.x -> 12.0.0) in Atlassian's own versioning has historically coincided with minimum-requirements changes (Java, database engine, browser support for end users); none of that can be confirmed or denied here.\n\n### Variables\n- none identified as renamed/removed/newly required by the notes (none available) or by the compose/.env.example diff. The compose file and .env.example are unchanged in structure between versions as supplied.\n\n### Data and dependencies\n- The image diff shows the bundled Java runtime moving from `JAVA_VERSION: jdk-21.0.13.1+2` to `jdk-25.0.5.1+2`. This is a fact from the image configuration, not the notes, and it is authoritative: the container now runs on JDK 25 internally. If anything outside the container (external plugins, agents, or tooling that shells into the container expecting JDK 21) depends on the bundled Java version, it will break.\n- `JIRA_VERSION` env changes from `11.3.15` to `12.0.0` inside the image, consistent with the version bump itself \u2014 not an independent change to flag.\n- Companion services: the compose file pins `postgres:15` and this pin is unchanged by the upgrade. No notes are available to confirm Jira 12.0.0's minimum supported PostgreSQL version. Atlassian is known to raise minimum supported database versions at major releases; this cannot be verified from the materials given. Flagged here as a dependency to check by hand before proceeding (see Verdict).\n- No ports, volumes, user, entrypoint, command or healthcheck differences were reported between the two images, so nothing in the container's runtime contract changed per the registry data.\n\n### Before applying\n- Check Atlassian's official Jira 12.0.0 upgrade notes directly (confluence/jira release notes on atlassian.com), specifically for: minimum supported PostgreSQL version, minimum Java version requirement changes (the image already bundles JDK 25, but confirm no external JDBC driver or add-on requires a different runtime), and any database schema migration warnings.\n- Take a full backup before upgrading: a database dump (the `backups` service already produces one \u2014 trigger an out-of-cycle run or wait for the next scheduled one) and a snapshot/archive of the `jira-data` volume.\n- Confirm the installed Jira apps/plugins (if any) are compatible with 12.0.0 before switching the pin \u2014 Atlassian major versions routinely break third-party add-on compatibility.\n- After editing `JIRA_IMAGE_VERSION` (or the `x-images` default) to `12.0.0` with its correct digest, do a staged restart (`docker compose up -d postgres` healthy, then `jira`) and watch the Jira container logs for migration/startup errors before declaring success \u2014 Jira runs its own internal upgrade tasks on first boot against the existing database, and this is not reversible without restoring the pre-upgrade backup.\n\n### Notes read\n- none \u2014 release-notes source given as \"none\": Atlassian publishes release notes on its own site, not on GitHub, and no notes text was supplied for 11.3.15 or 12.0.0. Only the registry image-config diff and the repository's own compose/.env.example files were available for this review.\n"
+  },
+  {
+    "repo": "jmx-exporter-docker",
+    "sha": "88748b77a22ab2e1b513d7158a0b9d175aca9a01",
+    "wf": "publish.yml",
+    "kind": "image-digest",
+    "pushed_at": "2026-12-19T12:58:29Z"
+  },
+  {
+    "repo": "joomla-traefik-letsencrypt-docker-compose",
+    "sha": "c932fa5b29c4fc0f38af7db505b15f64409ffe24",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:58:41Z"
+  },
+  {
+    "repo": "keycloak-traefik-letsencrypt-docker-compose",
+    "sha": "b3f336ca9d73313a9922ed29f723761fda008504",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:58:50Z"
+  },
+  {
+    "repo": "kf2-server-docker-compose",
+    "sha": "b23fae0c54a129bed6faf08851fd5a6dafd2953f",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:58:58Z"
+  },
+  {
+    "repo": "kubectl-docker",
+    "sha": "01d736520fff83c9ba16fbef8a03aefc23c496df",
+    "wf": "publish.yml",
+    "kind": "image-digest",
+    "pushed_at": "2026-12-19T12:59:06Z"
+  },
+  {
+    "repo": "llama-server-docker",
+    "sha": "29a7cc86134c81951e73a2257e678f113384ac92",
+    "wf": "publish.yml",
+    "kind": "image-digest",
+    "pushed_at": "2026-12-19T12:59:18Z"
+  },
+  {
+    "repo": "mailu-traefik-letsencrypt-docker-compose",
+    "sha": "75f0f9319ec0d0be7d763d4c47729a1851efa769",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:59:49Z"
+  },
+  {
+    "repo": "mattermost-traefik-letsencrypt-docker-compose",
+    "sha": "7f00d87173349784560f3bab24f82032877e13c4",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T12:59:59Z"
+  },
+  {
+    "repo": "minio-client-docker",
+    "sha": "1951320519fa42677e48fccbb16ad4c4600c95ac",
+    "wf": "publish.yml",
+    "kind": "image-digest",
+    "pushed_at": "2026-12-19T13:00:18Z"
+  },
+  {
+    "repo": "nextcloud-onlyoffice-traefik-letsencrypt-docker-compose",
+    "sha": "30738944557880783e3015af4d936b715c2d0b6e",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:01:48Z"
+  },
+  {
+    "repo": "nextcloud-traefik-letsencrypt-docker-compose",
+    "sha": "c2585c1f7880c6964ba2bc5d2997299c73146c84",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:02:00Z"
+  },
+  {
+    "repo": "nocodb-traefik-letsencrypt-docker-compose",
+    "sha": "57886cda3a6763beda0295b323a6c1bd2059cb51",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:02:36Z",
+    "review": "\n## Upstream changes 2026.11.0 -> 2026.12.0\n\n**Verdict:** NEEDS ATTENTION \u2014 fixes an upstream security incident and silently converts existing API tokens during upgrade; no compose/env changes required.\n\n### Breaking changes\n- none found in the notes. The self-hosting note describes a transitional behaviour, not a permanent breaking change: \"This release converts existing API tokens to hashed form, so while the upgrade is happening as a rolling update (multi-instance updates) - your API invocation may not work until the upgrade is finished (few seconds).\" For this single-instance template that means a few seconds of API token failures during the restart, not a lasting incompatibility.\n\n### Variables\n- none required. The notes mention several new optional variables (`NC_SSRF_ALLOWED_CIDRS`, `NC_SSRF_BLOCKED_CIDRS`, `NC_WEBHOOK_MAX_BODY_SIZE`, `NC_DEFAULT_CURRENCY_CODE`, `NC_DEFAULT_CURRENCY_LOCALE`, `NC_INVITE_ONLY_SIGNUP`, `NC_MCP_DISABLE_FEEDBACK`), none of which are set in this compose file or `.env.example`, and none are flagged as newly mandatory. None of these appear in the compose file's `nocodb` environment block or `.env.example`; nothing needs editing to apply this upgrade.\n- Note one behaviour change with no variable attached: \"Webhooks, attachments and Airtable imports no longer go through `HTTP(S)_PROXY`.\" If this host relies on an outbound HTTP(S) proxy for those paths, that routing stops working after the upgrade. The compose file sets no proxy variables, so this is a watch-item, not an action.\n\n### Data and dependencies\n- none found in the notes for this range. Postgres 17 and Redis 7.4 are unaffected; the release notes name no companion-service version requirement.\n- WHAT THE IMAGES THEMSELVES DIFFER IN reports no differences in user, entrypoint, command, ports, volumes, healthcheck or environment between the two image builds, so nothing on that front contradicts the notes.\n\n### Before applying\n- Take a backup before upgrading (the template's own `backups` service and `nocodb-data`/`nocodb-postgres` volumes) as routine precaution \u2014 not a notes-mandated step, but good practice before any version carrying a security fix and a token-format change.\n- Apply the upgrade with a brief expectation that API calls may fail for a few seconds while the API-token rehash completes, per the self-hosting note quoted above. No manual migration command is named in the notes.\n- No `.env` or compose edits are required for this upgrade.\n\n### Notes read\n- `2026.12.0` (release notes, full text reviewed)\n- `2026.11.0` (baseline/current release, read only to establish what was already true, not as a change in this range)\n"
+  },
+  {
+    "repo": "os-shell-docker",
+    "sha": "c76122bcd9ebd315447be5cb862388436dfeca9a",
+    "wf": "publish.yml",
+    "kind": "image-digest",
+    "pushed_at": "2026-12-19T13:03:47Z"
+  },
+  {
+    "repo": "outline-keycloak-traefik-letsencrypt-docker-compose",
+    "sha": "4e7d1e32a48babf8b2fd599a23f21992079bc2a7",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:04:06Z"
+  },
+  {
+    "repo": "owncloud-traefik-letsencrypt-docker-compose",
+    "sha": "852633f0df1f2c01d17dc1bb0853070077d081b6",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:04:17Z"
+  },
+  {
+    "repo": "seafile-traefik-letsencrypt-docker-compose",
+    "sha": "d515c8f1f2a3cda2a53451df0606b96282139ecf",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:06:06Z"
+  },
+  {
+    "repo": "tf2-server-docker-compose",
+    "sha": "08f2fbc25a77ca3e0f31901534b61c4d2eb3a0a2",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:07:20Z"
+  },
+  {
+    "repo": "wikijs-traefik-letsencrypt-docker-compose",
+    "sha": "a8459dfa793b562a89eaf357da051e73fec95192",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:07:34Z"
+  },
+  {
+    "repo": "wordpress-traefik-letsencrypt-docker-compose",
+    "sha": "49b79f8da7265965db0b1fcdb3ab487b76c4614e",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:07:45Z"
+  },
+  {
+    "repo": "xwiki-traefik-letsencrypt-docker-compose",
+    "sha": "57de21e7b7de338f2ee9b8776426d5282baa4c78",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:08:15Z",
+    "review": "\n## Upstream changes 18.9.0-postgres-tomcat -> 18.10.1-postgres-tomcat\n\n**Verdict:** NEEDS ATTENTION \u2014 no upstream release notes exist to read for this range, so no application-level breaking change can be confirmed or ruled out; proceed only after checking XWiki's own release notes by hand.\n\n### Breaking changes\n- none found in the notes \u2014 the release-notes source for this range is `none`, and XWiki does not publish version-specific notes through this image's tags (per the source line: \"XWiki publishes release notes on xwiki.org; xwiki/xwiki-docker is the packaging and tags no versions\"). This is an absence of notes, not a confirmation of safety.\n\n### Variables\n- none \u2014 no variable in the compose file or `.env.example` is affected by anything in the image diff.\n\n### Data and dependencies\n- The image diff shows a Tomcat bump (`TOMCAT_VERSION`: `10.1.62` -> `10.1.63`), a JDK bump (`JAVA_VERSION`: `jdk-21.0.13.1+2` -> `jdk-25.0.5.1+2`), and a bundled PostgreSQL JDBC driver bump (`POSTGRES_JDBC_VERSION`: `42.7.14` -> `42.7.15`). These are packaging-internal components of the xwiki image itself, not a change to the compose file's pinned `postgres` service (still `postgres:15` per `x-images`), so there is no mismatch between what the notes/image require and what the template runs.\n- The JDK major jump (21 -> 25) is unusually large for a patch-level XWiki bump. Nothing in the available material documents its effect on XWiki 18.10.1; this should be checked against XWiki's own compatibility statement before applying.\n- `XWIKI_VERSION` moves `18.9.0` -> `18.10.1`, i.e. this is not a single patch release but a run through `18.10.0` and `18.10.1` as well. Any breaking change or migration note attached to either of those intermediate releases is in scope and unverified here.\n- No database version requirement is named in the (absent) notes, so the verdict is not forced to DO NOT APPLY UNATTENDED on that ground \u2014 but this is an absence of evidence, not evidence of absence.\n\n### Before applying\n- Take a backup before upgrading (the `backups` service in this compose file covers both Postgres and the data volume; confirm a recent backup exists or trigger one manually).\n- Check XWiki's own release notes/upgrade guide at xwiki.org for 18.10.0 and 18.10.1 specifically, since this image's tags carry no version-specific notes.\n- Check XWiki's documented Java/Tomcat compatibility matrix for the JDK 21 -> 25 jump bundled in this image tag.\n- After upgrading, confirm XWiki's in-app upgrade/distribution-wizard step (if any appears on first login) completes cleanly, as XWiki sometimes runs data migrations on version bumps that are undocumented outside xwiki.org.\n\n### Notes read\n- None could be read. Release-notes source is explicitly `none`, and the stated reason is that XWiki does not publish per-version notes against the `xwiki/xwiki-docker` image tags. No UPGRADING/BREAKING_CHANGES/CHANGELOG section was supplied for this range either.\n"
+  },
+  {
+    "repo": "zabbix-docker-compose",
+    "sha": "631b42a72cbbe641587676cb1792ff611dd45907",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:08:28Z"
+  },
+  {
+    "repo": "zammad-traefik-letsencrypt-docker-compose",
+    "sha": "f3e38b37c75f10f1c87bfa1a39b6abe9ae81605c",
+    "wf": "Deployment Verification",
+    "kind": "digest",
+    "pushed_at": "2026-12-19T13:09:13Z",
+    "review": "\n## Upstream changes 7.2.4 -> 7.3.1\n\n**Verdict:** NEEDS ATTENTION \u2014 no breaking container-level change, but the 7.3 release line carries several behavioural breaking changes (search, SSO headers, email processing, search index format) that this compose template's host must act on before or right after applying.\n\n### Breaking changes\n- **Customer ticket search is restricted to non-internal data.** *\"For the customer access, the search now matches only non-internal articles with their attachments and the ticket fields `title`, `number`, `hook_number`, `state.name`, `group.name`, `customer.firstname`, `customer.lastname` and `organization.name`.\"* Any integration searching as a customer and relying on broader matches (e.g. matching a colleague's email) will silently stop finding results it used to find.\n- **SSO login now rejects conflicting login sources, and the shipped nginx config clears `Remote-User`.** *\"The Docker images rebuild their nginx configuration from the shipped one on every start, so the change applies to them automatically.\"* Since this template runs the official `ghcr.io/zammad/zammad` image, this applies automatically on container restart. If the proxy (Traefik here) or any upstream client sends a `Remote-User` header alongside `X-Forwarded-User` with different values, login now fails with `401`. Not directly relevant unless SSO is configured, but worth checking if it is.\n- **Unprocessable inbound emails no longer create `FailedEmail` records; they become tickets instead.** *\"Mail processing now creates a ticket for every email instead... An email that still cannot be processed becomes an error ticket titled `Unprocessable email`... No new `FailedEmail` records are created, so the health check and the system report no longer report new failures.\"* Anyone monitoring the health check for processing failures needs to switch to watching for `Unprocessable email` tickets.\n- **Knowledge base search index format changed from HTML-escaped to plain text**, and `POST /api/v1/knowledge_bases/search` response shape changed (`title`/`body`/`subtitle` now always HTML-escaped, `highlight` key removed from `result`). *\"Rebuild the search index after the update: `zammad run rake zammad:searchindex:rebuild`\"* \u2014 this applies directly since Elasticsearch is enabled in this deployment (`ZAMMAD_ELASTICSEARCH_ENABLED: true`).\n- **Deleting organizations via API now requires `admin.organization`**, not just `ticket.agent` (finalized from a 7.2 deprecation). Any integration using an agent-only token to call `DELETE /api/v1/organizations/:id` will get `403`.\n- **Import mode now also enables maintenance mode**, blocking all non-admin users while `import_mode` is on. Relevant only if import mode is ever left enabled.\n\nNone of these are hard blockers for applying the image upgrade itself \u2014 they are behavioural changes a host must be aware of in how Zammad is used afterward.\n\n### Variables\n- none \u2014 no environment variable in the compose file or `.env.example` is renamed, removed, or newly required by this release range.\n\n### Data and dependencies\n- Elasticsearch is enabled in this deployment (`ZAMMAD_ELASTICSEARCH_ENABLED=true`, pinned to `elasticsearch:8.19.26`). The notes do not name a required Elasticsearch version for 7.3.1, so there is no version/compose mismatch to flag.\n- Knowledge base search index must be rebuilt after upgrading (see above) \u2014 this is a required manual step, not optional, if the knowledge base feature is in use.\n- No irreversible database migration is called out in the notes for this range beyond the organization `shared`-attribute migration, which only takes effect in the **upcoming 7.4** release, not in 7.3.1 \u2014 out of scope for this upgrade.\n- No changed ports or paths.\n\n### Before applying\n- Take a database/storage backup before upgrading, as standard practice (the `backup` service in this compose file can produce one on demand).\n- After the upgrade, if the knowledge base is used, run: `zammad run rake zammad:searchindex:rebuild`\n- If any `FailedEmail` records exist from before the upgrade, process them with the existing rake tasks (`zammad:email_parser:failed_email:export_all` / `:reprocess_all`) one last time \u2014 new failures will no longer appear there.\n- If SSO is configured, verify the proxy sends exactly one of `Remote-User` / `X-Forwarded-User`, since the shipped nginx config inside the image now clears both and the login endpoint rejects mismatches.\n- If any integration deletes organizations via API using an agent-only token, switch it to a token with `admin.organization`.\n- If any integration searches tickets as a customer, re-verify it against the narrowed match fields.\n\n### Notes read\n- 7.3.1 release notes (pointer page only \u2014 no changelog body included in the provided text, links only)\n- 7.2.4 baseline release notes (pointer page only \u2014 given only as baseline, not a change)\n- `BREAKING_CHANGES.md`, sections \"Upcoming releases\", \"7.3\", and \"7.2\" (7.2 section read for context since it documents deprecations that became hard requirements in 7.3; confirmed none of the 7.2 items introduce new action beyond what's already true at the 7.2.4 baseline)\n"
   }
 ]
