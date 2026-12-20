@@ -10,6 +10,28 @@ check or a job, a patch fixes one.
 ## [Unreleased]
 
 ### Fixed
+- **The scout and the upstream review ask each model not to think in the words
+  that model accepts, and ask once.** `answer()` sent `thinking: {"type":
+  "disabled"}` to every model and, on any error whose text contained the word
+  "thinking", sent the request again without it. On `claude-sonnet-5-5`
+  `disabled` is an HTTP 400 (the off switch there is `{"type": "between_tools"}`,
+  at effort `high` or below), so overriding `SCOUT_MODEL` or `REVIEW_MODEL` to
+  it wasted the first request and ran the second with thinking on, sharing
+  `max_tokens` with it: the lab sweep's 4000-token budget that came back as
+  4000 tokens of reasoning and no answer. The request is now shaped from the
+  model's name before it is sent, from the per-model table in the thinking
+  documentation: `between_tools` for Sonnet 5.5, `disabled` for the models whose
+  row says so, and for a model whose thinking cannot be turned off (Opus 5.5,
+  the Fable and Mythos models) no `thinking` at all and `effort: low`, which
+  is that documentation's way to get less of it. A model the table does not name
+  gets neither. A `thinking` or `output_config` the caller passes is never
+  changed. The retry is now one case: an HTTP 400 whose message names a
+  `thinking.type.<value>` the model does not support, for a field `answer()`
+  added itself, once, without the field. Every other error, including the ones
+  that merely mention thinking, reaches the caller as it is. The default
+  models, `claude-sonnet-5` for both, are unchanged and still get `disabled`.
+  `tests/test-answer-thinking.sh` holds the table a second time and a client
+  that answers the way the API does: one request per model, none a 400.
 - **one-gpu-agent-evals is a measured repository, named as one.** Its files
   are the measured shape (`loadgen/`, `deploy/`) and its workflow is
   `e2e.yml`, but no name rule could say so, so the heartbeat's conformance run
