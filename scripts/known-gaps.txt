@@ -34,3 +34,14 @@
 #
 # If that token lapses, those repositories go unreadable again with nothing
 # here accepting them, so the finding returns red and names them.
+#
+# A SCHEDULED RUN THAT FAILS OR NEVER ENDS, ACCEPTED BY NAME (2026-12-20).
+# The heartbeat also reads what each live schedule's latest scheduled runs
+# ended in (see scheduled_outcomes in scripts/fleet-heartbeat.py). A workflow
+# somebody owns and has decided not to fix today is named here as
+# `repository:workflow.yml`, repository without the owner, with who owns it and
+# why on the line above it. It is still reported, as standing, and it does not
+# turn the run red. A name here never makes the check blind: the run is read
+# and counted either way. Delete the line when the workflow is green again.
+#
+# repository-name:workflow.yml

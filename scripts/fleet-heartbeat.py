@@ -71,6 +71,15 @@ reports a workflow whose latest scheduled run failed and which has not had a
 successful one inside its own interval. One flake is not a finding; a job that
 has been failing since yesterday is.
 
+AND THE SAME QUESTION FOR EVERY OTHER REPOSITORY, PRIVATE ONES INCLUDED.
+--fleet and --private also read what each live schedule's latest SCHEDULED runs
+ended in (scheduled_outcomes): a failure the workflow has not recovered from
+inside its own interval, and a run still unfinished after twelve hours. They
+reuse the twenty runs the lateness check had already fetched, ask again before
+reporting, leave a red run inside triage's list to triage, and print how many
+live schedules they actually read ("N of M"). A gap somebody owns goes into
+scripts/known-gaps.txt as `repository:workflow.yml` and is reported as standing.
+
 WHO WATCHES THIS ONE. Two jobs run it: this heartbeat every morning, and the
 weekly lab sweep. Each checks every scheduled workflow including the other, so
 if the heartbeat stops the sweep says so within a week, and if the sweep stops
@@ -151,7 +160,8 @@ def known_gaps():
         # Absent means nothing has been accepted, which is the safe reading:
         # every gap then counts as new and turns the run red.
         return set()
-    return {ln.strip() for ln in lines if ln.strip() and not ln.startswith("#")}
+    # An entry may carry its owner after a " #": `owner/repo/workflow.yml  # who, why`.
+    return {ln.split(" #")[0].strip() for ln in lines if ln.strip() and not ln.startswith("#")}
 
 
 def report(findings):
@@ -193,6 +203,14 @@ RATE_PAUSES = (300, 300, 300)
 QUOTA_EMPTY = ("the account's GitHub API quota, which all its tokens share, stayed empty for fifteen minutes, "
                "so this check watched nothing and says nothing about the fleet; the next run reads again")
 JSON_OUT = None
+
+# The twenty latest runs of each workflow, as unfiltered_schedule() already
+# fetched them, keyed (repository, workflow id). None means "not collecting":
+# the suites that call last_fired() directly keep their old behaviour, and only
+# a sweep (main) turns it into a dict. scheduled_outcomes() reads from it, so
+# asking what became of the scheduled runs costs no request for a workflow whose
+# runs were read anyway.
+RUN_CACHE = None
 
 
 class QuotaEmpty(SystemExit):
@@ -610,6 +628,11 @@ def unfiltered_schedule(repo, ident):
         raise
     except (Exception, SystemExit):
         return None
+    if RUN_CACHE is not None:
+        # Kept for scheduled_outcomes(), which asks the same twenty runs what
+        # became of them. Only the fields it reads, so 330 workflows stay small.
+        RUN_CACHE[(repo, ident)] = [
+            {k: r.get(k) for k in ("id", "event", "status", "conclusion", "created_at")} for r in runs]
     sched = [when(r) for r in runs if r.get("event") == "schedule"]
     return max(sched) if sched else None
 
@@ -1120,6 +1143,139 @@ def last_changed(full, path):
     return datetime.datetime.fromisoformat(commits[0]["commit"]["committer"]["date"].replace("Z", "+00:00"))
 
 
+# A SCHEDULED RUN THAT FAILED, OR THAT NEVER ENDED, IN ANY REPOSITORY.
+#
+# The sweeps above answer "did the schedule FIRE". That is the right question
+# for a template, whose red freshness job is the designed alarm triage consumes,
+# and it says nothing about a run that fired and failed in the flagship, the
+# website, Oxy or any other repository triage does not walk, nor about one that
+# fired and is still "in progress" a day later. Until 2026-12-20 the public
+# sweep looked at the newest run of a non-triaged workflow whatever its event,
+# and the private half looked at no outcome at all: a daily job in the live
+# website's repository could fail every morning and the heartbeat, which asks
+# only whether it fired, stayed green. With the Actions mail off, that reached
+# nobody.
+#
+# GitHub ends a hosted job after six hours, so a run that has been going, or
+# waiting for a runner, for twelve is not slow, it is stuck.
+STUCK_HOURS = 12
+STUCK_STATES = ("in_progress", "queued", "waiting", "pending", "requested")
+BROKEN = ("failure", "timed_out", "startup_failure")
+
+
+def hours_since(run, now):
+    return (now - when(run)).total_seconds() / 3600
+
+
+def judge_scheduled(runs, now, period_of, tolerance, failures=True, stuck_hours=STUCK_HOURS):
+    """What the SCHEDULED runs among `runs` say, as (kind, run, hours) tuples.
+
+    Pure: no request, so the suite can hand it any list. Sorted by created_at
+    here, because the order GitHub returns them in is not a contract (see
+    newest_first).
+
+    "hung": the newest scheduled run still not finished after `stuck_hours`.
+    "failing": the newest scheduled run ended broken and nothing green is
+    inside the workflow's own interval (hours is None when no green one was
+    read at all). A flake with a recent green is not a finding, exactly as in
+    failing_here; a cancelled or skipped run is neither. `period_of` is called
+    only when it is needed, because the period costs a request.
+    """
+    sched = newest_first([r for r in runs if r.get("event") == "schedule"])
+    out = []
+    for r in sched:
+        if r.get("status") in STUCK_STATES and hours_since(r, now) > stuck_hours:
+            out.append(("hung", r, hours_since(r, now)))
+            break
+    if failures and sched and sched[0].get("conclusion") in BROKEN:
+        period = period_of()
+        if period is not None:                 # None: descheduled on purpose
+            green = next((r for r in sched if r.get("conclusion") == "success"), None)
+            age = hours_since(green, now) if green else None
+            if age is None or age > period * tolerance + 2:
+                out.append(("failing", sched[0], age))
+    return out
+
+
+def confirm_stuck(full, run):
+    """Whether this run is still unfinished, asked of the run itself. A list can
+    lag; a false alarm costs more than a morning's delay."""
+    fresh = gh_or_none("repos/%s/actions/runs/%s" % (full, run.get("id")))
+    return bool(fresh) and fresh.get("status") in STUCK_STATES
+
+
+def hung_text(full, name, run, hours):
+    return ("%s: %s has had a scheduled run %s for %.0f hours (run %s); a hosted job ends after six, "
+            "so this one is stuck, not slow" % (full, name, run["status"].replace("_", " "), hours, run["id"]))
+
+
+def scheduled_outcomes(full, wf, now, tolerance, failures=True):
+    """(findings, state) for one workflow: what its latest scheduled runs ended in.
+
+    state is "read" (judged), "none" (its twenty latest runs hold no scheduled
+    one, so nothing here can say) or "unread" (the runs were never fetched).
+    Nothing is ever guessed from a state other than "read".
+
+    A candidate is asked about again before it becomes a finding: a failure by
+    the merged list runs_of() builds (two indexes, ten scheduled runs), a hang
+    by the run itself. Either answer that disagrees drops it.
+    """
+    runs = (RUN_CACHE or {}).get((full, wf["id"]))
+    if runs is None:
+        return [], "unread"
+    if not any(r.get("event") == "schedule" for r in runs):
+        return [], "none"
+    name = wf["path"].split("/")[-1]
+    memo = {}
+    def period_of():
+        if "p" not in memo:
+            memo["p"] = declared_period(full, wf["path"])
+        return memo["p"]
+    out = []
+    for kind, run, h in judge_scheduled(runs, now, period_of, tolerance, failures):
+        try:
+            if kind == "hung":
+                if not confirm_stuck(full, run):
+                    continue
+                text = hung_text(full, name, run, h)
+            else:
+                seen = {r.get("id"): r for r in runs}
+                for r in runs_of(full, wf["id"], "schedule"):
+                    seen.setdefault(r.get("id"), r)
+                again = [x for x in judge_scheduled(list(seen.values()), now, period_of, tolerance, True)
+                         if x[0] == "failing"]
+                if not again:
+                    continue
+                _k, run, h = again[0]
+                if h is None:
+                    text = ("%s: %s has no successful scheduled run among the ones read, and its latest "
+                            "ended in %s (run %s)" % (full, name, run["conclusion"], run["id"]))
+                else:
+                    text = ("%s: %s last succeeded %.0f hours ago and its latest scheduled run ended in %s "
+                            "(run %s); its schedule is every %.0f hours"
+                            % (full, name, h, run["conclusion"], run["id"], period_of()))
+        except QuotaEmpty:
+            raise
+        except (Exception, SystemExit):
+            continue                           # could not ask again: say nothing, never guess
+        # A gap accepted by name, `repository:workflow.yml` in known-gaps.txt
+        # (no owner, as the repository names there have none).
+        out.append(STANDING_PREFIX + text if "%s:%s" % (full.split("/")[-1], name) in known_gaps() else text)
+    return out, "read"
+
+
+def outcome_line(stats):
+    """The coverage, said every run: N of M, and what the rest were."""
+    return ("scheduled-run outcomes: %d of %d live schedules read (%d had no scheduled run among their "
+            "latest 20 runs and were judged on lateness only; %d could not be read)"
+            % (stats.get("read", 0), stats.get("of", 0), stats.get("none", 0), stats.get("unread", 0)))
+
+
+def tally(stats, state):
+    stats["of"] = stats.get("of", 0) + 1
+    stats[state] = stats.get(state, 0) + 1
+
+
 def fleet(owner, tolerance, now):
     """Every public repository: what GitHub has disabled, and what has stopped
     firing. The claim this fleet makes in one line - every template boots in CI
@@ -1129,6 +1285,7 @@ def fleet(owner, tolerance, now):
     repos = list_owned(include_private=False)
 
     findings, checked, disabled = [], 0, 0
+    outcomes = {}
     for full in repos:
         workflows = gh("repos/%s/actions/workflows?per_page=100" % full)["workflows"]
         gone = missing_standard_files(
@@ -1165,19 +1322,32 @@ def fleet(owner, tolerance, now):
             # A RED RUN WHERE NOTHING ELSE LOOKS. Inside triage's list this is
             # the designed alarm and it has a report of its own; outside it,
             # with the Actions mail switched off, a failure reaches nobody.
-            if not fleet_kind.triaged(full.split("/")[-1]):
+            untriaged = not fleet_kind.triaged(full.split("/")[-1])
+            named = False
+            if untriaged:
                 runs = newest_first(gh("repos/%s/actions/workflows/%s/runs?per_page=5"
                                        % (full, wf["id"]))["workflow_runs"])
                 if runs and runs[0].get("conclusion") == "failure":
                     if not any(r.get("conclusion") == "success" for r in runs[1:3]):
+                        named = True
                         findings.append("%s: %s has failed its last runs, and this repository has no triage report of its own" % (full, name))
 
             late, seen = schedule_late(full, wf, now, tolerance)
             checked += seen
             if late:
                 findings.append(late)
+            if seen:
+                # What the scheduled runs ENDED in, which the line above never
+                # asked: it reads the newest run of any event, so a green push
+                # run hides a red scheduled one. A red run inside triage's list
+                # is its designed alarm and stays out, and a workflow named
+                # above is not named twice. A run that never ended is nobody's
+                # alarm, triaged or not.
+                more, state = scheduled_outcomes(full, wf, now, tolerance, failures=untriaged and not named)
+                findings += more
+                tally(outcomes, state)
     # The private half is private_half()'s, in the house copy (see house()).
-    pr_stats = {}
+    pr_stats = {"outcomes": outcomes}
     findings += stuck_dependabot(owner, repos, now, stats=pr_stats)
     findings += waiting_on_us(owner, now, only=set(repos))
     findings += unverified_heads(owner, repos, now)
@@ -1203,7 +1373,7 @@ def private_half(owner, tolerance, now):
     reporting that every morning would be noise.
     """
     private = list_owned(include_private=True, private_only=True)
-    findings, checked, disabled, pr_stats = [], 0, 0, {}
+    findings, checked, disabled, pr_stats = [], 0, 0, {"outcomes": {}}
     findings += stuck_dependabot(owner, private, now, stats=pr_stats)
     findings += waiting_on_us(owner, now, only=set(private))
     for full in private:
@@ -1221,6 +1391,11 @@ def private_half(owner, tolerance, now):
             checked += seen
             if late:
                 findings.append(late)
+            if seen:
+                more, state = scheduled_outcomes(full, wf, now, tolerance,
+                                                 failures=not fleet_kind.triaged(full.split("/")[-1]))
+                findings += more
+                tally(pr_stats["outcomes"], state)
     if private and not checked and not disabled:
         # Said as a finding, not as an exit: the report reads the JSON, and a
         # half that judged nothing must not file itself as a quiet one.
@@ -1367,6 +1542,13 @@ def failing_here(repo, tolerance, now):
         if not runs:
             continue
         latest = runs[0]
+        # A scheduled run that never ended is not "still running" after twelve
+        # hours (see STUCK_HOURS); its conclusion is None, which is why the line
+        # below would have called it ok for ever.
+        for r in runs:
+            if r.get("status") in STUCK_STATES and hours_since(r, now) > STUCK_HOURS and confirm_stuck(repo, r):
+                findings.append(hung_text(repo, name, r, hours_since(r, now)))
+                break
         if latest.get("conclusion") in (None, "success", "cancelled", "skipped"):
             rows.append((name, "ok", ""))
             continue
@@ -1502,8 +1684,10 @@ def main():
                     help="how many intervals a workflow may miss before this is a finding")
     ap.add_argument("--json", dest="js")
     a = ap.parse_args()
-    global JSON_OUT
+    global JSON_OUT, RUN_CACHE
     JSON_OUT = a.js
+    if a.fleet or a.private:
+        RUN_CACHE = {}                        # collect the runs the schedule check reads anyway
 
     now = datetime.datetime.now(datetime.timezone.utc)
     if a.failing or a.fleet or a.private:
@@ -1542,6 +1726,7 @@ def main():
         findings, repos, checked, disabled, pr_stats = fleet(a.owner, a.tolerance, now)
         print("%d public repositories, %d live schedules among them, %d quiet, %d disabled by GitHub"
               % (repos, checked, len(findings) - disabled, disabled))
+        print(outcome_line(pr_stats.get("outcomes", {})))
         # Said out loud every run, clean or not: "looked at nothing" and "found
         # nothing" are the two answers that must never print the same way.
         # Whether a read-only credential was configured at all, never its
@@ -1555,7 +1740,8 @@ def main():
         if a.js:
             open(a.js, "w", encoding="utf-8").write(json.dumps(
                 dict(owner=a.owner, checked=now.strftime("%Y-%m-%dT%H:%M:%SZ"), repositories=repos,
-                     scheduled_workflows=checked, findings=findings), indent=2) + "\n")
+                     scheduled_workflows=checked, outcomes=pr_stats.get("outcomes", {}),
+                     findings=findings), indent=2) + "\n")
         if not checked:
             sys.exit("not one scheduled workflow found across %d repositories - that is this check being broken, not the fleet being quiet" % repos)
         sys.exit(1 if report(findings) else 0)
@@ -1568,6 +1754,7 @@ def main():
         findings, repos, checked, disabled, pr_stats = private_half(a.owner, a.tolerance, now)
         print("%d private repositories, %d live schedules among them, %d disabled by GitHub"
               % (repos, checked, disabled))
+        print(outcome_line(pr_stats.get("outcomes", {})))
         print("stuck pull requests: %d of %d repositories read, %d open pull requests seen "
               "(%d refused the list; read credential: %s)"
               % (pr_stats.get("read", 0), pr_stats.get("given", 0), pr_stats.get("prs", 0),
@@ -1576,7 +1763,8 @@ def main():
         if a.js:
             open(a.js, "w", encoding="utf-8").write(json.dumps(
                 dict(owner=a.owner, checked=now.strftime("%Y-%m-%dT%H:%M:%SZ"), repositories=repos,
-                     scheduled_workflows=checked, findings=findings), indent=2) + "\n")
+                     scheduled_workflows=checked, outcomes=pr_stats.get("outcomes", {}),
+                     findings=findings), indent=2) + "\n")
         sys.exit(1 if report(findings) else 0)
 
     states = {w["path"].split("/")[-1]: w for w in gh("repos/%s/actions/workflows?per_page=100" % a.repo)["workflows"]}

@@ -106,6 +106,19 @@ check or a job, a patch fixes one.
   and without it (+0900).
 
 ### Added
+- **The heartbeat reads what scheduled runs ended in, in every repository,
+  private ones included.** `--fleet` and `--private` already asked whether a
+  schedule fired; the public sweep also looked at the newest run of any event
+  in repositories triage does not walk, and the private half at no outcome at
+  all, so a daily job in the live website's repository could fail every
+  morning with the heartbeat green. `scheduled_outcomes()` now judges the
+  latest scheduled runs (the twenty `last_fired()` had already fetched, so no
+  extra request per workflow): a failure with no green inside the workflow's
+  own interval, and a scheduled run still unfinished after twelve hours,
+  confirmed against the merged run list or the run itself before it is
+  reported. A red run inside triage's list stays triage's. Each sweep prints
+  "N of M live schedules read". A gap somebody owns is named in
+  `scripts/known-gaps.txt` as `repository:workflow.yml` and reported as standing.
 - **An operator-absence report.** `scripts/absence-report.py` is the method
   behind the November 2026 fact file, written so a planned absence is
   measured the same way and its numbers sit next to November's: `collect`

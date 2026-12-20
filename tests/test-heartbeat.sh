@@ -1254,6 +1254,224 @@ for k, v in saved7.items():
     else:
         os.environ[k] = v
 
+print()
+print("=== a scheduled run that failed or never ended, in any repository ===")
+# The sweeps asked whether a schedule FIRED. The public one also looked at the
+# newest run of a workflow of any event, and the private half at no outcome at
+# all, so a daily job in the live website could fail every morning with the
+# heartbeat green. These runs are fabricated; the cases that matter (a flake, a
+# push run, a stale list, a hang that is really over) cannot be waited for.
+import importlib.util as _il8
+spec8 = _il8.spec_from_file_location("hb8", "scripts/fleet-heartbeat.py")
+hb8 = _il8.module_from_spec(spec8); spec8.loader.exec_module(hb8)
+
+def R(rid, event, status, conclusion, h):
+    return {"id": rid, "event": event, "status": status, "conclusion": conclusion, "created_at": ago(h)}
+def done(rid, conclusion, h, event="schedule"):
+    return R(rid, event, "completed", conclusion, h)
+def kinds(runs, period=24.0, **kw):
+    return [(k, r["id"]) for k, r, _h in hb8.judge_scheduled(runs, now, lambda: period, 2.0, **kw)]
+
+check("nothing is collected unless a sweep asks", hb8.RUN_CACHE, None)
+check("a green scheduled run is no finding", kinds([done(1, "success", 2)]), [])
+check("one red run with a green inside its interval is a flake", kinds([done(1, "failure", 1), done(2, "success", 25)]), [])
+check("red since before its own interval is a finding",
+      kinds([done(1, "failure", 1), done(2, "failure", 26), done(3, "success", 80)]), [("failing", 1)])
+check("never green among the runs read is a finding", kinds([done(1, "failure", 1)]), [("failing", 1)])
+check("a timed-out run counts as a failure", kinds([done(1, "timed_out", 1)]), [("failing", 1)])
+check("a cancelled run is not a failure", kinds([done(1, "cancelled", 1)]), [])
+check("a run that began an hour ago is not judged", kinds([R(1, "schedule", "in_progress", None, 1)]), [])
+# The event is the whole point: a red push run is the push check's, and a green
+# one must not hide a red scheduled one.
+check("a red push run is not a scheduled failure", kinds([done(1, "failure", 1, "push"), done(2, "success", 3)]), [])
+check("a green push run does not hide a red scheduled one",
+      kinds([done(1, "success", 1, "push"), done(2, "failure", 2), done(3, "failure", 30)]), [("failing", 2)])
+check("the order GitHub returns them in does not matter",
+      kinds([done(3, "success", 80), done(1, "failure", 1), done(2, "failure", 26)]), [("failing", 1)])
+check("a workflow descheduled on purpose has nothing to judge", kinds([done(1, "failure", 1)], period=None), [])
+check("a weekly job gets its own interval, a week-old green is a flake",
+      kinds([done(1, "failure", 1), done(2, "success", 170)], period=168.0), [])
+check("a run still going after twelve hours is stuck", kinds([R(1, "schedule", "in_progress", None, 13)]), [("hung", 1)])
+check("and so is one still queued", kinds([R(1, "schedule", "queued", None, 30)]), [("hung", 1)])
+check("eleven hours is slow, not stuck", kinds([R(1, "schedule", "in_progress", None, 11)]), [])
+check("a stuck run is named beside a failure", kinds([done(1, "failure", 1), R(2, "schedule", "in_progress", None, 14), done(3, "success", 80)]),
+      [("hung", 2), ("failing", 1)])
+check("a stuck push run is not this one's", kinds([R(1, "push", "in_progress", None, 20)]), [])
+check("failures can be switched off and a stuck run is still named",
+      kinds([done(1, "failure", 1), R(2, "schedule", "in_progress", None, 14)], failures=False), [("hung", 2)])
+asked8 = []
+hb8.judge_scheduled([done(1, "success", 1)], now, lambda: asked8.append(1) or 24.0, 2.0)
+check("the period costs a request and is not asked about a green run", asked8, [])
+
+print()
+print("=== asked again before it is said ===")
+wf8 = {"id": 1, "path": ".github/workflows/daily.yml"}
+hb8.known_gaps = lambda: set()
+hb8.declared_period = lambda full, path: 24.0
+hb8.runs_of = lambda full, ident, event, **k: []
+hb8.gh_or_none = lambda path: {"status": "in_progress"}
+def outcomes(runs, **kw):
+    hb8.RUN_CACHE = {("o/r", 1): runs} if runs is not None else {}
+    return hb8.scheduled_outcomes("o/r", wf8, now, 2.0, **kw)
+
+out8, st8 = outcomes([done(11, "failure", 1)])
+check("a failure that nothing contradicts is reported", (len(out8), st8), (1, "read"))
+check("and it names the repository, the workflow and the run", "o/r: daily.yml" in out8[0] and "run 11" in out8[0], True)
+hb8.runs_of = lambda full, ident, event, **k: [done(12, "success", 20)]
+check("a failure the merged list contradicts is dropped, not reported", outcomes([done(11, "failure", 1)])[0], [])
+hb8.runs_of = lambda full, ident, event, **k: [done(12, "success", 80)]
+out8, _ = outcomes([done(11, "failure", 1)])
+check("a green too old to excuse it still reports, with its age", len(out8) == 1 and "last succeeded 80 hours ago" in out8[0], True)
+
+def dies(*a, **k):
+    raise SystemExit("cannot read")
+hb8.runs_of = dies
+check("a list that cannot be asked again costs the finding, not the sweep", outcomes([done(11, "failure", 1)])[0], [])
+def empty(*a, **k):
+    raise hb8.QuotaEmpty("empty")
+hb8.runs_of = empty
+try:
+    outcomes([done(11, "failure", 1)])
+    quota_ended = False
+except hb8.QuotaEmpty:
+    quota_ended = True
+check("but an empty quota still ends the check, wherever it is raised", quota_ended, True)
+hb8.runs_of = lambda full, ident, event, **k: []
+
+hb8.gh_or_none = lambda path: {"status": "in_progress"}
+out8, _ = outcomes([R(9, "schedule", "in_progress", None, 20)])
+check("a run the run itself still calls unfinished is stuck", len(out8) == 1 and "stuck" in out8[0] and "run 9" in out8[0], True)
+hb8.gh_or_none = lambda path: {"status": "completed"}
+check("a list that lagged behind a run that has ended is dropped", outcomes([R(9, "schedule", "in_progress", None, 20)])[0], [])
+hb8.gh_or_none = lambda path: None
+check("a run that cannot be asked about is not reported", outcomes([R(9, "schedule", "in_progress", None, 20)])[0], [])
+hb8.gh_or_none = lambda path: {"status": "in_progress"}
+
+check("runs holding no scheduled one say nothing, and say so", outcomes([done(1, "failure", 1, "push")]), ([], "none"))
+check("runs that were never read say nothing, and say so", outcomes(None), ([], "unread"))
+hb8.RUN_CACHE = None
+check("outside a sweep nothing is read", hb8.scheduled_outcomes("o/r", wf8, now, 2.0), ([], "unread"))
+
+print()
+print("=== a gap somebody accepted, by repository and workflow ===")
+hb8.known_gaps = lambda: {"r:daily.yml"}
+out8, _ = outcomes([done(11, "failure", 1)])
+check("a workflow named in known-gaps.txt is still reported", len(out8), 1)
+check("and is standing", hb8.is_standing(out8[0]), True)
+check("so it does not turn a run red", hb8.report(out8), 0)
+hb8.known_gaps = lambda: {"r:other.yml", "daily.yml", "r"}
+out8, _ = outcomes([done(11, "failure", 1)])
+check("another workflow, a bare workflow name or a bare repository is not that acceptance",
+      [hb8.is_standing(o) for o in out8], [False])
+hb8.known_gaps = lambda: set()
+
+import tempfile as _tf8
+with _tf8.TemporaryDirectory() as d8:
+    os.makedirs(os.path.join(d8, "scripts"))
+    with open(os.path.join(d8, "scripts", "known-gaps.txt"), "w") as f8:
+        f8.write("# a comment\nrepo-a\nrepo-b:e2e.yml  # owner: the hub, because it is slow on purpose\n\n")
+    spec9 = _il8.spec_from_file_location("hb9", "scripts/fleet-heartbeat.py")
+    hb9 = _il8.module_from_spec(spec9); spec9.loader.exec_module(hb9)
+    hb9.__file__ = os.path.join(d8, "scripts", "x.py")
+    check("an owner may follow the entry on its own line", hb9.known_gaps(), {"repo-a", "repo-b:e2e.yml"})
+check("every shipped workflow entry is repository:workflow.yml",
+      all(n.count(":") == 0 or (n.count(":") == 1 and n.split(":")[1].endswith((".yml", ".yaml")) and n.split(":")[0])
+          for n in shipped), True)
+
+print()
+print("=== the sweeps ask it, and say how much they read ===")
+FLAG, COMP = "o/kubernetes-air-gapped-ai-agent", "o/x-docker-compose"
+wfs8 = {FLAG: [{"id": 1, "path": ".github/workflows/daily.yml", "state": "active"},
+               {"id": 3, "path": ".github/workflows/lint.yml", "state": "active"},
+               {"id": 4, "path": ".github/workflows/off.yml", "state": "disabled_inactivity"}],
+        COMP: [{"id": 2, "path": ".github/workflows/verify.yml", "state": "active"}]}
+five8 = {"runs": []}
+def gh8(path):
+    for full, w in wfs8.items():
+        if path == "repos/%s/actions/workflows?per_page=100" % full:
+            return {"workflows": w}
+        if path.startswith("repos/%s/actions/workflows/1/runs?per_page=5" % full):
+            return {"workflow_runs": five8["runs"]}
+    return {"workflow_runs": []}
+hb8.gh = gh8
+hb8.gh_or_none = lambda path: {"status": "in_progress"} if "/actions/runs/" in path else None
+hb8.gh_exists = lambda path: True
+hb8.missing_standard_files = lambda *a: []
+hb8.missing_branch_rules = lambda *a: []
+hb8.dead_links = lambda *a, **k: []
+hb8.list_owned = lambda include_private, private_only=False: [FLAG, COMP]
+hb8.stuck_dependabot = lambda owner, repos, now, stats=None: []
+hb8.waiting_on_us = lambda owner, now, only=None: []
+hb8.unverified_heads = lambda owner, repos, now: []
+hb8.schedule_late = lambda full, wf, now, tol: (None, 0 if wf["id"] == 99 else 1)
+hb8.runs_of = lambda full, ident, event, **k: []
+hb8.RUN_CACHE = {
+    (FLAG, 1): [done(11, "failure", 1), done(12, "failure", 26), done(13, "success", 80)],
+    (FLAG, 3): [done(31, "success", 2, "push")],                       # no scheduled run among them
+    (COMP, 2): [done(21, "failure", 1), R(22, "schedule", "in_progress", None, 20)],
+}
+found8, n8, checked8, dis8, st = hb8.fleet("o", 2.0, now)
+mine = [f for f in found8 if "last succeeded" in f or "no successful" in f or "stuck" in f]
+check("the flagship's red scheduled job is a finding", any(FLAG + ": daily.yml last succeeded" in f for f in found8), True)
+check("a red scheduled job inside triage's list is the designed alarm, not named here",
+      any("last succeeded" in f and COMP in f for f in found8), False)
+check("but a run that never ended is nobody's alarm, triaged or not",
+      any("stuck" in f and COMP + ": verify.yml" in f for f in found8), True)
+check("a disabled workflow is not read for outcomes", any("off.yml" in f and "last succeeded" in f for f in found8), False)
+check("exactly those two findings come from it", len(mine), 2)
+check("the coverage counts every live schedule it judged", (st["outcomes"]["of"], st["outcomes"]["read"], st["outcomes"]["none"], st["outcomes"].get("unread", 0)), (3, 2, 1, 0))
+check("and says it in words, N of M",
+      hb8.outcome_line(st["outcomes"]),
+      "scheduled-run outcomes: 2 of 3 live schedules read (1 had no scheduled run among their latest 20 runs and were judged on lateness only; 0 could not be read)")
+
+# A workflow the older line already named is not named a second time.
+five8["runs"] = [{"conclusion": "failure", "created_at": ago(1)}, {"conclusion": "failure", "created_at": ago(2)}]
+found8b, *_ = hb8.fleet("o", 2.0, now)
+check("one the older check named stays one finding", [f for f in found8b if FLAG + ": daily.yml" in f and "daily.yml has failed" in f or "daily.yml last succeeded" in f].__len__(), 1)
+five8["runs"] = []
+
+hb8.RUN_CACHE = {}
+found8c, _, _, _, st8c = hb8.fleet("o", 2.0, now)
+check("runs that were never read are counted unread, and nothing is invented",
+      (st8c["outcomes"]["unread"], [f for f in found8c if "last succeeded" in f or "stuck" in f]), (3, []))
+
+# The private half, which asked no outcome at all.
+SITE = "o/site"
+wfs8[SITE] = [{"id": 5, "path": ".github/workflows/fleet-numbers.yml", "state": "active"}]
+hb8.list_owned = lambda include_private, private_only=False: [SITE] if private_only else [FLAG]
+hb8.gh_or_none = lambda path: ({"status": "in_progress"} if "/actions/runs/" in path
+                              else gh8(path) if "/workflows?per_page=100" in path else None)
+hb8.RUN_CACHE = {(SITE, 5): [done(51, "failure", 1), done(52, "failure", 25), done(53, "failure", 49)]}
+fp8, np8, cp8, dp8, stp8 = hb8.private_half("o", 2.0, now)
+check("a private repository's failing scheduled job is a finding",
+      any(SITE + ": fleet-numbers.yml has no successful scheduled run" in f for f in fp8), True)
+check("and the private half says how much it read", (stp8["outcomes"]["read"], stp8["outcomes"]["of"]), (1, 1))
+
+# A tally that only ever counts the good news would call a blind sweep quiet.
+hb8.RUN_CACHE = {}
+_, _, _, _, stp8b = hb8.private_half("o", 2.0, now)
+check("a private half that read no runs says so", hb8.outcome_line(stp8b["outcomes"]).startswith("scheduled-run outcomes: 0 of 1 live schedules read"), True)
+
+print()
+print("=== this repository's own job that never ended ===")
+SC = {"hung": [R(71, "schedule", "in_progress", None, 20)],
+      "fresh": [R(72, "schedule", "in_progress", None, 1)],
+      "green": [done(73, "success", 2)]}
+def gh8b(path):
+    if path.endswith("/actions/workflows?per_page=100"):
+        return {"workflows": [{"path": ".github/workflows/%s.yml" % n, "state": "active", "id": i}
+                              for i, n in enumerate(SC)]}
+    wid = int(path.split("/workflows/")[1].split("/")[0])
+    return {"workflow_runs": list(SC.values())[wid]}
+spec10 = _il8.spec_from_file_location("hb10", "scripts/fleet-heartbeat.py")
+hb10 = _il8.module_from_spec(spec10); spec10.loader.exec_module(hb10)   # runs_of is the real one here
+hb10.gh = gh8b
+hb10.gh_or_none = lambda path: {"status": "in_progress"}
+hb10.scheduled_workflows = lambda root: [("%s.yml" % n, 24.0, ["0 6 * * *"]) for n in SC]
+own8, own_rows8 = hb10.failing_here("o/own", 2.0, now)
+check("a run of its own that has not ended in twenty hours is a finding", len(own8) == 1 and "hung.yml" in own8[0] and "stuck" in own8[0], True)
+check("one an hour old is not", any("fresh.yml" in f for f in own8), False)
+
 print("passed: %d   failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)
 PY
