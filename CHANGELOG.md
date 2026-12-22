@@ -10,6 +10,11 @@ check or a job, a patch fixes one.
 ## [Unreleased]
 
 ### Fixed
+- **The catalog reads a link to a whole review.** A review whose text is in its
+  body has no line comment to link to, only `#pullrequestreview-<id>`, and
+  `upstream_one()` called such an item unreadable. It is now dated by the review
+  and carries the state of the pull request, like a `#discussion_r` link.
+  `tests/test-catalog.sh` holds it.
 - **The scout and the upstream review ask each model not to think in the words
   that model accepts, and ask once.** `answer()` sent `thinking: {"type":
   "disabled"}` to every model and, on any error whose text contained the word

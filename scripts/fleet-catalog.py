@@ -617,7 +617,7 @@ def collect_live_status(names):
 
 
 UPSTREAM_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "upstream.json")
-GH_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/(issues|pull|discussions)/(\d+)(?:#issuecomment-(\d+)|#discussion_r(\d+))?$")
+GH_URL = re.compile(r"^https://github\.com/([^/]+)/([^/]+)/(issues|pull|discussions)/(\d+)(?:#issuecomment-(\d+)|#discussion_r(\d+)|#pullrequestreview-(\d+))?$")
 
 
 def graphql_discussion(owner, repo, number):
@@ -700,7 +700,7 @@ def upstream_one(item, discussion=graphql_discussion):
     if not m:
         return dict(item, state="unreadable")
     owner, repo, kind, number, comment = m.group(1), m.group(2), m.group(3), int(m.group(4)), m.group(5)
-    review = m.group(6)
+    review, whole = m.group(6), m.group(7)
     out = {"url": item["url"], "role": item.get("role"), "found_in": item.get("found_in"),
            "project": "%s/%s" % (owner, repo)}
     try:
@@ -720,6 +720,10 @@ def upstream_one(item, discussion=graphql_discussion):
                 # comment, and the pull request's state is the outcome, not ours.
                 c = gh("repos/%s/%s/pulls/comments/%s" % (owner, repo, review))
                 out.update(posted=c["created_at"][:10], state="on a pull request that is " + out["state"])
+            elif whole:
+                # A review with its text in the body and no line comment: the same, dated by the review.
+                c = gh("repos/%s/%s/pulls/%d/reviews/%s" % (owner, repo, number, whole))
+                out.update(posted=c["submitted_at"][:10], state="on a pull request that is " + out["state"])
         else:
             issue = gh("repos/%s/%s/issues/%d" % (owner, repo, number))
             state = issue["state"] + (": " + issue["state_reason"] if issue.get("state_reason") else "")

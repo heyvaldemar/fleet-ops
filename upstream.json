@@ -30,7 +30,7 @@
   },
   {
    "url": "https://github.com/kyverno/kyverno/issues/18023",
-   "role": "issue with a reproduction",
+   "role": "issue with a reproduction, its fix confirmed on v1.20.0",
    "found_in": "kubernetes-supply-chain-admission",
    "related": "https://github.com/kyverno/kyverno/pull/18049",
    "released_in": "v1.20.0"
@@ -188,6 +188,19 @@
    "role": "issue with a reproduction",
    "found_in": "kubernetes-supply-chain-admission",
    "related": "https://github.com/open-policy-agent/gatekeeper-library/pull/820"
+  },
+  {
+   "url": "https://github.com/aquasecurity/trivy/pull/11705",
+   "role": "pull request",
+   "found_in": "kubernetes-supply-chain-admission"
+  },
+  {
+   "url": "https://github.com/kyverno/website/pull/2329#pullrequestreview-6332643793",
+   "role": "review suggestion, applied by the author"
+  },
+  {
+   "url": "https://github.com/kyverno/website/pull/2345#discussion_r4930971521",
+   "role": "review suggestion"
   }
  ]
 }
