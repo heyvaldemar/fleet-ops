@@ -477,6 +477,9 @@ check("and says the state of the pull request it is on", (r["state"], r["title"]
 w = m.upstream_one({"url": "https://github.com/o/r/pull/8#pullrequestreview-55", "role": "review suggestion"})
 check("a whole review is dated by the review and says the state of its pull request",
       (w.get("posted"), w["state"], w.get("title")), ("2026-10-14", "on a pull request that is merged", "The fix"))
+k = m.upstream_one({"url": "https://github.com/o/r/pull/8#issuecomment-99", "role": "comment"})
+check("a comment on a pull request is dated by the comment and says the state of its pull request",
+      (k.get("posted"), k["state"], k.get("title")), ("2026-10-14", "on a pull request that is merged", "The fix"))
 d = m.upstream_one({"url": "https://github.com/o/r/discussions/5", "role": "discussion"},
                    discussion=lambda o, r, n: {"title": "Q", "closed": False, "isAnswered": True, "createdAt": "2026-10-13T00:00:00Z",
                                                "updatedAt": "2026-10-13T00:00:00Z", "comments": {"totalCount": 1}})

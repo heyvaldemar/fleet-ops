@@ -30,6 +30,10 @@ check or a job, a patch fixes one.
   the old check missed. On the 74 public repositories with a compose file, read
   on 23 December 2026, the new rules find nothing broken and name 15 whose
   layout a rule does not reach.
+- **A comment on somebody else's pull request reads as one.** The upstream list
+  showed such a comment with the pull request's own date and state, so "merged"
+  stood next to work the project's author did. It is dated by the comment now and
+  says "on a pull request that is merged", as reviews already did.
 - **Audiobookshelf's release notes are read from its new home.** The project
   moved from `advplyr/audiobookshelf` to `audiobookshelf/audiobookshelf` on
   GitHub on 23 December, and the source check went red on the redirect, as it is

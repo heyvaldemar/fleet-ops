@@ -741,6 +741,10 @@ def upstream_one(item, discussion=graphql_discussion):
                 # A review with its text in the body and no line comment: the same, dated by the review.
                 c = gh("repos/%s/%s/pulls/%d/reviews/%s" % (owner, repo, number, whole))
                 out.update(posted=c["submitted_at"][:10], state="on a pull request that is " + out["state"])
+            elif comment:
+                # A comment in the conversation of a pull request: somebody else's "merged" is not ours either.
+                c = gh("repos/%s/%s/issues/comments/%s" % (owner, repo, comment))
+                out.update(posted=c["created_at"][:10], state="on a pull request that is " + out["state"])
         else:
             issue = gh("repos/%s/%s/issues/%d" % (owner, repo, number))
             state = issue["state"] + (": " + issue["state_reason"] if issue.get("state_reason") else "")

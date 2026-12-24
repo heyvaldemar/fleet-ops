@@ -181,7 +181,9 @@
   {
    "url": "https://github.com/kubernetes-sigs/kube-network-policies/issues/452",
    "role": "issue with a reproduction",
-   "found_in": "netpol-first-instant"
+   "found_in": "netpol-first-instant",
+   "related": "https://github.com/kubernetes-sigs/kube-network-policies/pull/465",
+   "released_in": "v1.2.0"
   },
   {
    "url": "https://github.com/open-policy-agent/gatekeeper-library/issues/819",
@@ -200,6 +202,24 @@
   },
   {
    "url": "https://github.com/kyverno/website/pull/2345#discussion_r4930971521",
+   "role": "review suggestion"
+  },
+  {
+   "url": "https://github.com/kubernetes-sigs/kube-network-policies/pull/465#issuecomment-8002803094",
+   "role": "comment, the fix measured again before it merged",
+   "found_in": "netpol-first-instant"
+  },
+  {
+   "url": "https://github.com/kubernetes-sigs/kind/pull/4341#issuecomment-8014738450",
+   "role": "comment with a measurement",
+   "found_in": "netpol-first-instant"
+  },
+  {
+   "url": "https://github.com/kyverno/website/pull/2311#pullrequestreview-6481313865",
+   "role": "review suggestion"
+  },
+  {
+   "url": "https://github.com/kyverno/website/pull/2359#pullrequestreview-6489334257",
    "role": "review suggestion"
   }
  ]
