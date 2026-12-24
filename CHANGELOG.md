@@ -9,7 +9,39 @@ check or a job, a patch fixes one.
 
 ## [Unreleased]
 
+### Changed
+- **The catalog and the profile line open on the main lines.** They were printed
+  in the order the matching rules need, so a reader met 51 application templates
+  and 17 game servers before the Kubernetes platforms. The reading order is now
+  a list of its own, and a group it forgets stops the run. The profile line also
+  says that a few game servers are tested against stand-ins in CI, which "boots
+  in CI daily" did not.
+
 ### Fixed
+- **Four conformance rules could be satisfied without the thing they ask for.**
+  One digest answered for every image in the file; now each image a compose file
+  pulls needs its own, read through its anchor and never from a comment. An
+  upgrade drill was two words anywhere in the workflow; now it is a step that is
+  switched on, takes the previous release out of git and starts it. A dump piped
+  into a compressor with no `set -o pipefail` before it passed, although that was
+  the first defect the check was written for; now it is a finding. And a backup
+  service or a start step under another name was passed over in silence; the
+  report now lists it under "Rules that did not apply". Each has a planted fault
+  the old check missed. On the 74 public repositories with a compose file, read
+  on 23 December 2026, the new rules find nothing broken and name 15 whose
+  layout a rule does not reach.
+- **Audiobookshelf's release notes are read from its new home.** The project
+  moved from `advplyr/audiobookshelf` to `audiobookshelf/audiobookshelf` on
+  GitHub on 23 December, and the source check went red on the redirect, as it is
+  meant to: a redirect is followed only after somebody has looked at it. The
+  image keeps its old name, which the project's own README still gives.
+- **A README that names only the minor line moves with the line.** Triage moved
+  an Expected `"version"` only where it equalled the full version, and
+  Rocket.Chat answers with the minor line alone: 9.1.2 shipped, the README said
+  "9.0", and conformance was red from 20 to 23 December.
+- **The daily conformance run proves the rules for evidence repositories too.**
+  `tests/test-conformance-evidence.sh` ran in `verify.yml` on every change, but
+  not in the daily run beside the other rule suites.
 - **The catalog reads a link to a whole review.** A review whose text is in its
   body has no line comment to link to, only `#pullrequestreview-<id>`, and
   `upstream_one()` called such an item unreadable. It is now dated by the review

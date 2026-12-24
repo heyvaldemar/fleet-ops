@@ -107,7 +107,7 @@ SOURCES = {
     # wrong project is worse than none: it produces confident notes about
     # somebody else's software.
     "henrygd/beszel-agent": "henrygd/beszel",
-    "ghcr.io/advplyr/audiobookshelf": "advplyr/audiobookshelf",
+    "ghcr.io/advplyr/audiobookshelf": "audiobookshelf/audiobookshelf",
     "ghcr.io/crazy-max/diun": "crazy-max/diun",
     "ghcr.io/gethomepage/homepage": "gethomepage/homepage",
     "ghcr.io/tecnativa/docker-socket-proxy": "tecnativa/docker-socket-proxy",

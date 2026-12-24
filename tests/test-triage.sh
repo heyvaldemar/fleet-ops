@@ -1427,5 +1427,23 @@ same "the release path asks before it cuts" "1" \
   "$(awk '/shipped="\$\(released_in "\$repo" "\$sha"\)"/{a=NR} /cut_release "\$dir" "\$repo"/{if (a && NR > a) {print 1; exit}}' "$ROOT/scripts/fleet-triage.sh")"
 unset -f gh
 
+echo "== a README that names only the minor line moves with the line"
+# 2026-12-20: Rocket.Chat 9.0.x became 9.1.2, and the README's Expected line,
+# which can only say "9.0", stayed behind for four red mornings.
+rv="$(mktemp -d "${TMPDIR:-/tmp}/readme-version.XXXXXX")"
+rv_says() {          # rv_says <old> <new> <README line> -> the line after the bump
+  printf '%s\n' "$3" > "$rv/README.md"
+  repo=rv readme_version "$rv" "$1" "$2" >/dev/null 2>&1
+  cat "$rv/README.md"
+}
+same "the minor line moves" '{"version":"9.1","success":true}' "$(rv_says 9.0.7 9.1.2 '{"version":"9.0","success":true}')"
+same "a leading v does not hide it" '{"version": "9.1"}' "$(rv_says v9.0.7 v9.1.2 '{"version": "9.0"}')"
+same "a patch inside the same line changes nothing" '{"version":"9.1"}' "$(rv_says 9.1.2 9.1.3 '{"version":"9.1"}')"
+same "another product's line is left alone" '{"version":"8.6"}' "$(rv_says 9.0.7 9.1.2 '{"version":"8.6"}')"
+same "the dot is a dot" '{"version":"9x0"}' "$(rv_says 9.0.7 9.1.2 '{"version":"9x0"}')"
+same "a full version still moves whole" '{"version":"9.1.2"}' "$(rv_says 9.0.7 9.1.2 '{"version":"9.0.7"}')"
+same "a two-part tag has no line to move" '{"version":"9"}' "$(rv_says 9.0 9.1 '{"version":"9"}')"
+rm -rf "$rv"
+
 printf '\n%d passed, %d failed\n' "$pass" "$fail"
 [ "$fail" -eq 0 ]

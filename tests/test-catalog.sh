@@ -727,6 +727,24 @@ check("its badge is ci.yml's", "workflows/ci.yml/badge.svg" in (got[gw[0]][0][3]
 check("a tool with only ci.yml is still not listed", any(r[1] == "some-tool" for rows in got.values() for r in rows), False)
 m.repos, m.has_workflow, m.latest_release = keep_repos, keep_wf, keep_rel
 
+print()
+print("=== the page opens on the main lines, and no group is lost on the way ===")
+rows_all = {g[0]: [["T", "t-%d" % i, "-", "-"]] for i, g in enumerate(m.GROUPS)}
+heads = [l[3:].rsplit(" (", 1)[0] for l in m.render_catalog(rows_all).split("\n") if l.startswith("## ")]
+check("the Kubernetes platforms come first", heads[0], "Kubernetes platforms")
+check("the game servers come last", heads[-1], "Game servers")
+check("every group is still on the page", sorted(heads), sorted(g[0] for g in m.GROUPS))
+line = m.render_summary(rows_all)
+check("the profile line keeps the same order", line.index("Kubernetes platforms") < line.index("self-hosted applications") < line.index("game servers"), True)
+keep_order = m.READING_ORDER
+m.READING_ORDER = keep_order[:-1]
+try:
+    m.shown_groups(); said = ""
+except SystemExit as ex:
+    said = str(ex)
+check("a group the order forgets stops the run and is named", "game servers" in said, True)
+m.READING_ORDER = keep_order
+
 print("\npassed: %d   failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)
 PY

@@ -43,6 +43,11 @@ fixture() {
   printf '%s' "$d/case-docker-compose"
 }
 
+compose_of() {       # compose_of <repo-dir>: its first compose file
+  local f
+  for f in "$1"/*compose*.yml; do printf '%s' "$f"; return; done
+}
+
 expect() {           # expect <name> <dir-of-fixture-parent> <substring>
   local name="$1" parent="$2" want="$3" out
   out="$(run_on "$parent")"
@@ -90,6 +95,42 @@ expect "a missing x-images block is caught" "$WORK/pins" "no x-images block"
 
 d="$(fixture digest)";    sed -i.bak 's/@sha256:[0-9a-f]*//g' "$d"/*.yml && rm -f "$d"/*.bak
 expect "pins with no digest are caught" "$WORK/digest" "carries no digest pin"
+
+# One digest used to answer for the whole file. Here every image keeps its
+# digest but the first, and then the first has one only in a comment.
+d="$(fixture onebare)"
+python3 - "$(compose_of "$d")" <<'PY'
+import io, re, sys
+s = io.open(sys.argv[1], encoding="utf-8").read()
+s2, n = re.subn(r"@sha256:[0-9a-f]{64}", "", s, count=1)
+assert n == 1 and "@sha256:" in s2, "the reference needs two pinned images"
+io.open(sys.argv[1], "w", encoding="utf-8").write(s2)
+PY
+expect "one image with no digest beside pinned ones is caught" "$WORK/onebare" "pulls an image that carries no digest pin"
+
+d="$(fixture digestcomment)"
+python3 - "$(compose_of "$d")" <<'PY'
+import io, re, sys
+s = io.open(sys.argv[1], encoding="utf-8").read()
+s2, n = re.subn(r"(?m)^(  [a-z0-9-]+: &\S+ .*?)(@sha256:[0-9a-f]{64})(.*)$", r"\1\3  # \2", s, count=1)
+assert n == 1, "no x-images line to rewrite"
+io.open(sys.argv[1], "w", encoding="utf-8").write(s2)
+PY
+expect "a digest that is only in a comment is caught" "$WORK/digestcomment" "pulls an image that carries no digest pin"
+
+# A dump piped into gzip exits with gzip's status. Without pipefail a failed
+# dump is renamed to a backup, and a comment that names pipefail sets nothing.
+d="$(fixture nopipefail)"; sed -i.bak 's/set -o pipefail;//' "$d"/*.yml && rm -f "$d"/*.bak
+expect "a dump piped with no pipefail is caught" "$WORK/nopipefail" "pg_dump is piped with no"
+
+d="$(fixture scriptpipe)"; mkdir -p "$d/scripts"
+cat > "$d/scripts/backup.sh" <<'LOOP'
+#!/bin/bash
+# set -o pipefail is what this loop needs and does not have
+if pg_dump -U u d 2>&1 \
+  | gzip > "${DB_FILE}.partial"; then mv "${DB_FILE}.partial" "${DB_FILE}"; else mv "${DB_FILE}.partial" "${DB_FILE}.failed"; fi
+LOOP
+expect "a shipped script that names pipefail only in a comment is caught" "$WORK/scriptpipe" "scripts/backup.sh: pg_dump is piped with no"
 
 d="$(fixture tmo-gone)";  sed -i.bak '/respondingTimeouts.idleTimeout=/d' "$d"/*.yml && rm -f "$d"/*.bak
 expect "a Traefik idle timeout with no variable is caught" "$WORK/tmo-gone" "idleTimeout on the HTTPS entry point"
@@ -159,6 +200,44 @@ p = sys.argv[1]; s = open(p).read()
 open(p, "w").write(re.sub(r"      - name: Every volume an image declares is one this stack names\n.*?(?=\n      - name:)", "", s, count=1, flags=re.S))
 PY
 expect "a deploy job that never looks for anonymous volumes is caught" "$WORK/anonvol" "never checks its containers for anonymous volumes"
+
+# THE UPGRADE DRILL IS A STEP THAT RUNS, NOT TWO WORDS IN THE FILE.
+drill_plant() {      # drill_plant <case> <comment|off|idle>
+  local d; d="$(fixture "$1")"
+  python3 - "$d/.github/workflows/deployment-verification.yml" "$2" <<'PY'
+import io, re, sys
+p, how = sys.argv[1:]
+s = io.open(p, encoding="utf-8").read()
+m = re.search(r"(?ms)^      - name: Upgrade drill.*?(?=^      - )", s)
+assert m, "the reference has no upgrade drill step"
+step = m.group(0)
+if how == "comment":
+    new = "      # Upgrade drill: git show and docker compose up -d of the previous release\n"
+elif how == "off":
+    head, rest = step.split("\n", 1)
+    new = head + "\n        if: false\n" + rest
+else:
+    new = step.replace(" up -d", " config --quiet")
+    assert new != step, "the drill starts nothing already"
+io.open(p, "w", encoding="utf-8").write(s[:m.start()] + new + s[m.end():])
+PY
+}
+drill_plant drillcomment comment
+expect "an upgrade drill that is only a comment is caught" "$WORK/drillcomment" "never the previous release on the same volumes"
+drill_plant drilloff off
+expect "an upgrade drill switched off is caught" "$WORK/drilloff" "never the previous release on the same volumes"
+drill_plant drillidle idle
+expect "an upgrade drill that starts nothing is caught" "$WORK/drillidle" "never the previous release on the same volumes"
+
+# A NAME THE RULES DO NOT KNOW IS SAID, NOT PASSED OVER.
+d="$(fixture startname)"
+sed -i.bak -e 's/- name: Start up services using Docker Compose/- name: Bring it up/' \
+  -e 's/- name: Every volume an image declares/- name: Volumes/' "$d/.github/workflows/deployment-verification.yml"
+rm -f "$d/.github/workflows/deployment-verification.yml.bak"
+expect "a start step under another name is in the report" "$WORK/startname" "the anonymous volume rule did not apply"
+expect "under a heading of its own" "$WORK/startname" "### Rules that did not apply"
+d="$(fixture backupname)"; sed -i.bak 's/^  backups:/  backups-nextcloud:/' "$d"/*.yml && rm -f "$d"/*.bak
+expect "a backup service under another name is in the report" "$WORK/backupname" "the backup-loop rules did not read backups-nextcloud"
 
 d="$(fixture updater)";   rm -f "$d/update.sh"
 expect "a missing update.sh is caught" "$WORK/updater" "no update.sh"
@@ -233,6 +312,15 @@ sed -i.bak 's|^        limits:|        limitz:|' "$d"/*.yml
 sed -i.bak2 's|^  redis:|  redis:\n    # conformance: allow-no-limits - a fixture, not a real exemption|' "$d"/*.yml
 rm -f "$d"/*.bak "$d"/*.bak2
 expect "a declared exemption is reported, not counted as a failure" "$WORK/exempt" "Declared exemptions"
+# The heading alone would be there if the gap were counted as a failure too.
+out="$(run_on "$WORK/exempt")"
+if printf '%s\n' "$out" | grep -qF -- 'redis: no resource limits, declared: a fixture' \
+   && ! printf '%s\n' "$out" | grep -qxF -- '- redis: no resource limits'; then
+  echo "  PASS: and it is not among the failures"; PASSED=$((PASSED+1))
+else
+  echo "  FAIL: the declared gap is missing from the exemptions or counted as a failure:"
+  printf '%s\n' "$out" | sed 's/^/        /' | head -12; FAILED=$((FAILED+1))
+fi
 
 d="$(fixture undeclared)"; sed -i.bak 's|^        limits:|        limitz:|' "$d"/*.yml && rm -f "$d"/*.bak
 expect "the same gap without a declaration is still a failure" "$WORK/undeclared" "no resource limits"
@@ -290,10 +378,6 @@ expect_clean "$(dirname "$d")"
 # The fixtures below are appended with quoted here-documents: the ${...} in
 # them are the thing under test, not expansions, and a quoted here-document is
 # the one way to write that which both the shell and the linter read as text.
-compose_of() {       # compose_of <repo-dir>: its first compose file
-  local f
-  for f in "$1"/*compose*.yml; do printf '%s' "$f"; return; done
-}
 
 d="$(fixture envmissing)"; tag_all "$d"
 cat >> "$(compose_of "$d")" <<'YML'
@@ -454,7 +538,7 @@ d="$(fixture oneshot)"; tag_all "$d"
 python3 - "$(compose_of "$d")" <<'PY'
 import io, sys
 p = sys.argv[1]; s = io.open(p).read()
-s = s.replace("\nservices:\n", "\nservices:\n  one-shot-init:\n    image: busybox:1.37\n    command: [\"true\"]\n"
+s = s.replace("\nservices:\n", "\nservices:\n  one-shot-init:\n    image: busybox:1.37@sha256:" + "0" * 64 + "\n    command: [\"true\"]\n"
               "    security_opt:\n      - no-new-privileges:true\n"
               "    deploy:\n      resources:\n        limits:\n          memory: 16m\n"
               "    restart: \"no\"\n\n", 1)

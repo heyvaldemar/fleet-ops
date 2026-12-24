@@ -55,6 +55,10 @@ class Repo:
     def __init__(self, name):
         self.name = name
         self._listing = None
+        # Rules that did not apply because they look for a name this repository
+        # does not use. Printed in the report: a rule that skips a file in
+        # silence reads as a rule the file passed.
+        self.notes = []
 
     def listing(self):
         if self._listing is None:
@@ -180,6 +184,75 @@ def services(compose):
              if re.match(r"^  [A-Za-z0-9_-]+:\s*$", lines[i])] + [end]
     return [(lines[h].strip().rstrip(":"), "\n".join(lines[h:n]))
             for h, n in zip(heads, heads[1:])]
+
+
+def unpinned_pulls(cname, compose):
+    """Every image this compose file pulls without a digest, one finding each.
+
+    One `@sha256:` anywhere used to satisfy the pin rule for the whole file, so
+    a second image on a bare tag passed beside a pinned first one. An image is
+    pulled unless its own service, or another in the file, builds it: a local
+    build has no published digest to pin. The value is read through its x-images
+    anchor and without its trailing comment, so a digest that is only mentioned
+    does not count."""
+    text = uncommented(compose)
+    anchors = dict(re.findall(r"&([A-Za-z0-9_.-]+)[ \t]+(\S[^\n]*)", text))
+    pulled, built = [], set()
+    for svc, block in services(text):
+        m = re.search(r"^    image:[ \t]*(\S[^\n]*)", block, re.M)
+        if not m:
+            continue
+        value = m.group(1)
+        if value.startswith("*"):
+            value = anchors.get(value[1:].split()[0], value)
+        value = re.sub(r"\s+#.*$", "", value).strip().strip("'\"")
+        if re.search(r"^    build:", block, re.M):
+            built.add(value)
+        else:
+            pulled.append((svc, value))
+    return [f"{cname}: {svc} pulls an image that carries no digest pin ({value[:80]})"
+            for svc, value in pulled
+            if value not in built and not re.search(r"@sha256:[0-9a-f]{64}", value)]
+
+
+# A dump client and the first single `|` after it on the same command: not `||`,
+# and not past the `;` or `&&` that ends the command.
+DUMP_PIPE = re.compile(
+    r"\b(pg_dumpall|pg_dump|mysqldump|mariadb-dump|mongodump|sqlite3|sqlcmd)\b[^\n;&|]*\|(?!\|)")
+
+
+def unguarded_dump_pipe(text):
+    """The dump tool whose pipeline hides its failure, or None.
+
+    `pg_dump | gzip > f` exits with gzip's status, so a dump that failed is
+    renamed to a backup unless `set -o pipefail` came first. That was the first
+    defect this file was written for, and no rule asked about it: the comment
+    beside the tar rule took pipefail for granted."""
+    text = uncommented(text)
+    text = re.sub(r"\\\n\s*", " ", text)          # a continued command is one command
+    text = re.sub(r"\n\s*\|(?=\s)", " |", text)   # and so is one whose pipe opens the next line
+    text = re.sub(r"[0-9]?>&[0-9]", "", text)     # 2>&1 is not the end of a command
+    for m in DUMP_PIPE.finditer(text):
+        if not re.search(r"\s-[A-Za-z]*o\s+pipefail\b", text[:m.start()]):
+            return m.group(1)
+    return None
+
+
+def workflow_steps(wf):
+    """(name, body) of every step a workflow really runs: comments are gone, and
+    so is a step switched off with `if: false`."""
+    out = []
+    for block in re.split(r"(?m)^(?=      - )", uncommented(wf))[1:]:
+        block = re.split(r"(?m)^ {0,4}\S", block, maxsplit=1)[0]
+        m = re.search(r"(?m)^      (?:- |  )name:[ \t]*(.+?)[ \t]*$", block)
+        if re.search(r"(?m)^      (?:- |  )if:[ \t]*(\$\{\{\s*)?false\b", block):
+            continue
+        out.append((m.group(1).strip("'\"") if m else "", block))
+    return out
+
+
+def starts_a_stack(body):
+    return bool(re.search(r"docker compose\b[^\n]*\sup\b", re.sub(r"\\\n\s*", " ", body)))
 
 
 # BEFORE THE FIRST RELEASE. A repository can be public before its first release:
@@ -1587,16 +1660,13 @@ def check_repo(repo, exempt=None):
     product = fleet_kind.gateway(repo.name)
     if "x-images:" not in compose and not product:
         bad.append("no x-images block: the pins are not in one place")
-    elif "@sha256:" not in compose:
-        # A digest is only meaningful for an image that is PULLED. modernuo
-        # builds its own from a pinned upstream revision, so there is no
-        # published digest to pin and demanding one is a finding nobody can
-        # act on — the same shape as asking a compose file with no backup loop
-        # in it for an atomic write.
-        pulls = any("build:" not in b for _, b in services(compose)
-                    if re.search(r"^\s+image:", b, re.M))
-        if pulls:
-            bad.append("x-images carries no digest pin for an image it pulls")
+    # A digest is only meaningful for an image that is PULLED. modernuo builds
+    # its own from a pinned upstream revision, so there is no published digest
+    # to pin and demanding one is a finding nobody can act on. Every compose
+    # file is read here, not only the first.
+    compose_files = [n for n in names if re.search(r"\.ya?ml$", n) and "compose" in n] or [compose_name]
+    for cname in compose_files:
+        bad += unpinned_pulls(cname, repo.read(cname) or "")
 
     svcs = services(compose)
     if not svcs:
@@ -1750,6 +1820,25 @@ def check_repo(repo, exempt=None):
                                f"never read back before it is called a backup")
     if re.search(r"^  backups?:", compose, re.M) and "tests" not in names:
         bad.append("a backup sidecar with no end-to-end test")
+    if re.search(r"^  backups?:", compose, re.M) and not defines_loop:
+        repo.notes.append("the backup-loop rules found no loop to read: a tool inside the backup image writes the archive")
+
+    # A dump whose failure the pipe hides, in any service and in the shipped
+    # script. Each is asked on its own: pipefail in one says nothing of another.
+    for where, text in [(f"{svc} in {cname}", block) for cname in compose_files
+                        for svc, block in services(repo.read(cname) or "")] + [("scripts/backup.sh", scripts)]:
+        tool = unguarded_dump_pipe(text)
+        if tool:
+            bad.append(f"{where}: {tool} is piped with no `set -o pipefail` before it, so a dump that failed "
+                       f"exits zero and is kept as a backup")
+
+    # The loop rules above read one service, called backup or backups, in one
+    # file. One with another name was passed over without a word.
+    for cname in compose_files:
+        for svc, _ in services(repo.read(cname) or ""):
+            if re.search(r"backup|dump", svc, re.I) and not (cname == compose_name and svc in ("backup", "backups")):
+                repo.notes.append(f"the backup-loop rules did not read {svc} in {cname}: they look for a service "
+                                  f"called backup or backups in {compose_name}")
 
     # 3. the surrounding repository
     for f in ("README.md", "CHANGELOG.md", "LICENSE", "SECURITY.md", ".env.example", ".gitignore"):
@@ -1996,7 +2085,20 @@ def check_repo(repo, exempt=None):
             bad.append("update.sh does not stop on an env file it cannot read")
         if re.search(r"_required=.*\| tr '\\n' ' '\)\"", up):
             bad.append("update.sh ends with no message when no compose file requires a variable (the ${VAR:?} search needs '|| true' under pipefail)")
-    if wf is not None and "Start up services using Docker Compose" in wf and "Upgrade drill" not in wf:
+    # Asked of the steps the workflow runs, not of its text: "Upgrade drill" in a
+    # comment, or in a step switched off, used to satisfy this. The drill has to
+    # take the previous release out of git and start it.
+    steps = workflow_steps(wf) if wf is not None else []
+    drilled = any(n.startswith("Upgrade drill") and "git show" in b and starts_a_stack(b) for n, b in steps)
+    no_anonymous = any(n.startswith("Every volume an image declares is one this stack names") for n, _ in steps)
+    standard_start = any(n.startswith("Start up services using Docker Compose") for n, _ in steps)
+    missed = [w for w, ok in (("upgrade drill", drilled), ("anonymous volume", no_anonymous)) if not ok]
+    if wf is not None and not standard_start and missed:
+        other = [n or "a step with no name" for n, b in steps if starts_a_stack(b) and not n.startswith("Upgrade drill")]
+        where = f"the stack starts in \"{other[0]}\"" if other else "no step starts the stack itself, a test script may"
+        repo.notes.append(f"the {' and '.join(missed)} rule{'s' if len(missed) > 1 else ''} did not apply: {where}, "
+                          f"and there is no step called \"Start up services using Docker Compose\"")
+    if standard_start and not drilled:
         # Declared in the workflow, with a reason, the way a missing resource
         # limit is declared in the compose file. An image built from the tree
         # has no previous release to start: it would be a rebuild of the same
@@ -2012,8 +2114,7 @@ def check_repo(repo, exempt=None):
     # image never reads, with every check green. The deploy job inspects every
     # container it starts for one; a workflow regenerated without that step
     # would quietly stop asking.
-    if wf is not None and "Start up services using Docker Compose" in wf \
-            and "Every volume an image declares is one this stack names" not in wf:
+    if standard_start and not no_anonymous:
         bad.append("the deploy job never checks its containers for anonymous volumes")
 
     # 5. the README quotes the version the compose file pins. Triage moves a
@@ -2125,13 +2226,16 @@ def main():
         print("::error::repository listing came back empty — refusing to report a false green")
         return 2
 
-    failures, checked, skipped, exemptions = {}, 0, [], {}
+    failures, checked, skipped, exemptions, notes = {}, 0, [], {}, {}
     for name in repos:
         try:
             ex = []
-            bad = check(Repo(name), ex)
+            repo = Repo(name)
+            bad = check(repo, ex)
             if ex:
                 exemptions[name] = ex
+            if repo.notes:
+                notes[name] = repo.notes
         except Exception as e:                      # a transport failure is not a pass
             bad = [f"could not be checked: {e.__class__.__name__}: {e}"]
         if bad is NOT_APPLICABLE or bad == NOT_APPLICABLE:
@@ -2148,6 +2252,12 @@ def main():
         print("### Declared exemptions\n")
         for n in sorted(exemptions):
             for e in exemptions[n]:
+                print(f"- **{n}** {e}")
+        print()
+    if notes:
+        print("### Rules that did not apply\n")
+        for n in sorted(notes):
+            for e in notes[n]:
                 print(f"- **{n}** {e}")
         print()
     if not failures:

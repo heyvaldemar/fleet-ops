@@ -126,6 +126,17 @@ readme_version() {
          -e "s|(latest stable \(v?)${o}( line\))|\1${n}\2|g" \
          -e "s|(\"version\"[[:space:]]*:[[:space:]]*\")${o}(\")|\1${n}\2|g" \
          "$f" > "$tmpf"
+  # AN ANSWER THAT NAMES ONLY THE MINOR LINE MOVES WITH THE LINE. Rocket.Chat
+  # tells a caller without a session "9.0" for any 9.0.x, so its README's
+  # Expected line never equals the full version and the pass above cannot see
+  # it: 9.1.2 shipped, the README went on saying "9.0", and conformance was
+  # red for four days (2026-12-20 to 23). Only for x.y.z on both sides, and
+  # only where the README names exactly the line being left.
+  local full='^[0-9]+\.[0-9]+\.[0-9]+$' om="${o%.*}" nm="${n%.*}"
+  if [[ "$o" =~ $full && "$n" =~ $full && "$om" != "$nm" ]]; then
+    sed -E "s|(\"version\"[[:space:]]*:[[:space:]]*\")${om/./[.]}(\")|\1${nm}\2|g" "$tmpf" > "$tmpf.line"
+    mv "$tmpf.line" "$tmpf"
+  fi
   if ! cmp -s "$f" "$tmpf"; then
     cat "$tmpf" > "$f"
     note "$repo: README now names $n where it named $o"

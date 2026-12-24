@@ -141,6 +141,23 @@ GROUPS = [
      lambda n: True, ["tests.yml", "verification.yml"]),
 ]
 
+# THE ORDER A READER SEES, which is not the order of the rules above. GROUPS is
+# matched top to bottom and its last rule takes everything, so it cannot be
+# sorted for a reader; until 2026-12-23 it was printed as it stood, and the
+# page opened on 51 application templates and 17 game servers, with the
+# Kubernetes platforms below them.
+READING_ORDER = ("Kubernetes platforms", "LLM gateway", "Terraform pipelines on AWS", "operations tools and scripts",
+                 "self-hosted applications behind Traefik", "other stacks", "game servers")
+
+
+def shown_groups():
+    """GROUPS in reading order. A group the order does not name is an error: it would vanish from the page."""
+    by_short = {g[1]: g for g in GROUPS}
+    if sorted(by_short) != sorted(READING_ORDER):
+        sys.exit("READING_ORDER and GROUPS name different groups: %s"
+                 % ", ".join(sorted(set(by_short) ^ set(READING_ORDER))))
+    return [by_short[short] for short in READING_ORDER]
+
 SPECIAL = {"cs2": "Counter-Strike 2", "cs2-classic": "CS2 classic maps", "tf2": "Team Fortress 2", "l4d2": "Left 4 Dead 2",
            "kf2": "Killing Floor 2", "jediacademy": "Jedi Academy", "blackmesa": "Black Mesa", "zomboid": "Project Zomboid",
            "quake3": "Quake III (QuakeJS)", "game-server-wireguard-relay": "Game-server WireGuard relay",
@@ -1064,7 +1081,7 @@ def render_catalog(rows):
     out = [CAT_START, "",
            "*%d repositories. The badge says whether each one boots in its own CI; whether its pins are current is a separate daily check that the fleet acts on, so a pin one version behind does not turn a working template red. The release is the tag GitHub has. Rebuilt by [fleet-ops](https://github.com/%s/fleet-ops) %s and rewritten when a row changes; this table last changed %s UTC.*" % (total, OWNER, cadence(), stamp()),
            ""]
-    for label, _, _, _ in GROUPS:
+    for label, _, _, _ in shown_groups():
         if not rows[label]:
             continue
         out += ["## %s (%d)" % (label, len(rows[label])), "", "| Repository | Latest release | CI |", "| :--- | :--- | :--- |"]
@@ -1076,10 +1093,11 @@ def render_catalog(rows):
 
 def render_summary(rows):
     total = sum(len(v) for v in rows.values())
-    parts = ["%d %s" % (len(rows[label]), short) for label, short, _, _ in GROUPS if rows[label]]
+    parts = ["%d %s" % (len(rows[label]), short) for label, short, _, _ in shown_groups() if rows[label]]
     return (SUM_START + "\n"
             "**[%d repositories under this standard](%s)**: %s. Every template is pinned by digest, boots in CI daily, "
-            "upgrades from its previous release on the same volumes, and is released only after that passes. "
+            "upgrades from its previous release on the same volumes, and is released only after that passes; "
+            "a few game servers are tested against stand-ins in CI, with the real server in a workflow of its own. "
             "fleet-ops recounts them %s and rewrites this line when a number changes; these last changed %s UTC.\n" % (total, CATALOG_URL, ", ".join(parts), cadence(), stamp())
             + SUM_END + "\n")
 

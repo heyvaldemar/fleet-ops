@@ -32,6 +32,7 @@ on:
       - 'tests/test-conformance-sandbox.sh'
       - 'tests/test-conformance-measured.sh'
       - 'tests/test-conformance-flagship-plants.sh'
+      - 'tests/test-conformance-evidence.sh'
       - 'tests/test-fleet-kind.sh'
       - 'scripts/fleet_kind.py'
       - '.github/workflows/fleet-conformance.yml'
@@ -105,6 +106,7 @@ jobs:
           git -C /tmp/flagship-plants-reference fetch -q --depth 1 origin --tags
           git clone -q --depth 1 "https://github.com/$OWNER/kubernetes-air-gapped-ai-agent" /tmp/flagship-reference
           git -C /tmp/flagship-reference fetch -q --depth 1 origin --tags
+          git clone -q --depth 1 "https://github.com/$OWNER/cloud-evidence-pack" /tmp/evidence-reference
           if ! GIT_TERMINAL_PROMPT=0 git clone -q --depth 1 "https://github.com/$OWNER/aws-eks-reference-platform" /tmp/k8s-reference 2>/dev/null; then
             if [ -z "$READ_TOKEN" ] || ! GH_TOKEN="$READ_TOKEN" gh repo clone "$OWNER/aws-eks-reference-platform" /tmp/k8s-reference -- -q --depth 1; then
               echo "aws-eks-reference-platform is private and the read token cannot see it" > /tmp/k8s-reference.unavailable
@@ -118,7 +120,7 @@ jobs:
         # stays quiet, so a rule that rots into a no-op is caught here rather
         # than by a green report that checked nothing.
         run: |
-          chmod +x tests/test-conformance.sh tests/test-conformance-kubernetes.sh tests/test-conformance-sandbox.sh tests/test-conformance-measured.sh tests/test-conformance-flagship-plants.sh tests/test-fleet-kind.sh
+          chmod +x tests/test-conformance.sh tests/test-conformance-kubernetes.sh tests/test-conformance-sandbox.sh tests/test-conformance-measured.sh tests/test-conformance-flagship-plants.sh tests/test-conformance-evidence.sh tests/test-fleet-kind.sh
           ./tests/test-conformance.sh /tmp/reference
           if [ -e /tmp/k8s-reference.unavailable ]; then
             echo "SKIPPED tests/test-conformance-kubernetes.sh: $(cat /tmp/k8s-reference.unavailable)" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -128,6 +130,7 @@ jobs:
           ./tests/test-conformance-sandbox.sh /tmp/sandbox-reference
           ./tests/test-conformance-measured.sh /tmp/measured-reference
           ./tests/test-conformance-flagship-plants.sh /tmp/flagship-plants-reference /tmp/flagship-reference
+          ./tests/test-conformance-evidence.sh /tmp/evidence-reference
           ./tests/test-fleet-kind.sh
 
       - name: A fresh token of the fleet's reading app
