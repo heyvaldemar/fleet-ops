@@ -18,6 +18,18 @@ check or a job, a patch fixes one.
   in CI daily" did not.
 
 ### Fixed
+- **Fleet triage reaches the end of its report again.** From 2026-12-02 on, every
+  run stopped at the first prepared branch of a template that writes its version
+  into the image tag: a lookup that found nothing ended the script a few lines
+  before the report was handed over. Bumps were still pushed and judged, but
+  nothing that needed a person reached one. The lookup may now come back empty,
+  and a run that dies anyway files what it had found, with a line that it stopped.
+- **An upstream review is asked for once.** A bump held for a person was reviewed
+  again by every run; the last two runs before this change shared 20 of the later
+  one's 21 reviews. A review is now kept between runs under a hash of everything
+  the model was shown (notes, compose file, image configurations, prompt, model),
+  so it is asked for again exactly when some of that changes. The report says how
+  many were asked, what they cost in tokens and how many were kept.
 - **Four conformance rules could be satisfied without the thing they ask for.**
   One digest answered for every image in the file; now each image a compose file
   pulls needs its own, read through its anchor and never from a comment. An

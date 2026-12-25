@@ -81,9 +81,24 @@ jobs:
       - name: Install the SDK for the upstream review
         run: python3 -m pip install --quiet --upgrade "anthropic>=0.80"
 
+      - name: The reviews already asked for
+        # A bump held for a person is met again by every run, and until
+        # 2026-12-25 each of them paid for its upstream review again. An entry
+        # is filed under a hash of everything the review was shown, so an old
+        # one can only be found while it still answers the same question, and
+        # one that expired here is asked for once more.
+        # Only runs on main can write what main reads back, so a pull request
+        # cannot leave a verdict here.
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/upstream-reviews
+          key: upstream-reviews-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: upstream-reviews-
+
       - name: Run the triage
         id: triage
         env:
+          FLEET_REVIEW_STORE: ${{ runner.temp }}/upstream-reviews
           # Fine-grained PAT with Contents read/write + Actions read/write
           # on the heyvaldemar template repositories. The default
           # GITHUB_TOKEN only reaches this repo, so it cannot do the job.
@@ -97,6 +112,14 @@ jobs:
         run: |
           chmod +x scripts/fleet-triage.sh
           ./scripts/fleet-triage.sh
+
+      - name: Keep the reviews for the next run
+        # Always: a run that stopped half way still paid for what it asked.
+        if: always()
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/upstream-reviews
+          key: upstream-reviews-${{ github.run_id }}-${{ github.run_attempt }}
 
       - name: Remember what was pushed and not yet judged
         # Always: a run that failed half way still pushed whatever it pushed,

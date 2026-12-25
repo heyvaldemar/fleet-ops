@@ -703,6 +703,43 @@ def mssql_notes(frm, to, max_pages=8):
 WEB_READERS = {"mssql": mssql_notes}
 
 
+# ONE QUESTION IS ASKED ONCE. A bump held for a person stays held for days, and
+# every run asked for its review again: the runs of 2026-12-23 23:46Z and
+# 2026-12-24 14:24Z shared 20 of the later one's 21 reviews, and the bill had
+# grown fourfold in a month with the number of bumps that waited. A review is
+# kept under a hash of everything the model was shown, so it is asked for again
+# exactly when some of that has changed: the notes, the compose file, the image
+# configurations, the prompt or the model. Digests are folded first: a rebuilt
+# image under an unchanged version moves a digest in the compose file every few
+# days and says nothing about this bump.
+def question_key(model, system, user):
+    folded = re.sub(r"sha256:[0-9a-f]{64}", "sha256:*", "\0".join((model, system, user)))
+    return hashlib.sha256(folded.encode("utf-8")).hexdigest()[:32]
+
+
+def read_kept(base):
+    """(text, data) of the review kept at `base`, or None. Half a review, or one
+    without a verdict, is no review: it is asked for again."""
+    try:
+        with open(base + ".md", encoding="utf-8") as f:
+            text = f.read()
+        with open(base + ".json", encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        return None
+    if not text.strip() or not isinstance(data, dict) or not data.get("verdict"):
+        return None
+    return text, data
+
+
+def write_review(base, text, data):
+    os.makedirs(os.path.dirname(base) or ".", exist_ok=True)
+    with open(base + ".md", "w", encoding="utf-8") as f:
+        f.write(text)
+    with open(base + ".json", "w", encoding="utf-8") as f:
+        f.write(json.dumps(data, indent=2) + "\n")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--repo", required=True)
@@ -715,6 +752,8 @@ def main():
     ap.add_argument("--json", dest="js", default=None)
     ap.add_argument("--cache", default=None,
                     help="directory where a review of the same source and range is reused")
+    ap.add_argument("--store", default=None,
+                    help="directory that outlives the run: a review whose every input is unchanged is read from it")
     a = ap.parse_args()
 
     image = re.sub(r"^docker\.io/(library/)?", "", a.image)
@@ -759,8 +798,6 @@ def main():
             print(text)
             print("\n[reused the review of %s %s -> %s]" % (source, a.frm, a.to), file=sys.stderr)
             return
-
-    client = anthropic.Anthropic(credentials=WorkloadIdentityCredentials(identity_token_provider=github_oidc_token, **FEDERATION))
 
     system = (
         "You review upgrades of self-hosted deployment templates for an operator who runs them in production. "
@@ -810,26 +847,43 @@ def main():
     user += "=== WHAT THE IMAGES THEMSELVES DIFFER IN ===\n%s\n\n" % images_differ
     user += "=== COMPOSE FILE (%s) ===\n%s\n\n=== .env.example ===\n%s\n" % (compose_path, compose[:40000], envx[:20000])
 
-    text, msg = answer(client, model=MODEL, max_tokens=6000, system=system, messages=[{"role": "user", "content": user}])
-    verdict = re.search(r"\*\*Verdict:\*\*\s*(.+)", text)
-    result = {
-        "repo": a.repo, "image": image, "from": a.frm, "to": a.to, "source": source, "web_notes": web_notes or "",
-        "notes_found": bool(notes), "notes_problem": problem,
-        "image_diff": images_differ,
-        "verdict": verdict.group(1).strip() if verdict else "",
-        "upgrade_doc": doc_name or "",
-        "baseline_read": bool(baseline),
-        "model": MODEL, "input_tokens": msg.usage.input_tokens, "output_tokens": msg.usage.output_tokens,
-    }
-    open(a.out, "w", encoding="utf-8").write(text + "\n")
+    stored = os.path.join(a.store, "review-" + question_key(MODEL, system, user)) if a.store else None
+    kept = read_kept(stored) if stored else None
+    if kept:
+        text, result = kept
+        result["kept_from"] = result.get("asked_on") or "an earlier run"
+        # Read again, so not yet old: the caller drops what no run has read for
+        # weeks, by the time on the file.
+        os.utime(stored + ".md")
+        os.utime(stored + ".json")
+        spent = "[kept from %s: nothing this review was shown has changed]" % result["kept_from"]
+    else:
+        client = anthropic.Anthropic(credentials=WorkloadIdentityCredentials(identity_token_provider=github_oidc_token, **FEDERATION))
+        text, msg = answer(client, model=MODEL, max_tokens=6000, system=system, messages=[{"role": "user", "content": user}])
+        text += "\n"
+        verdict = re.search(r"\*\*Verdict:\*\*\s*(.+)", text)
+        result = {
+            "repo": a.repo, "image": image, "from": a.frm, "to": a.to, "source": source, "web_notes": web_notes or "",
+            "notes_found": bool(notes), "notes_problem": problem,
+            "image_diff": images_differ,
+            "verdict": verdict.group(1).strip() if verdict else "",
+            "upgrade_doc": doc_name or "",
+            "baseline_read": bool(baseline),
+            "model": MODEL, "input_tokens": msg.usage.input_tokens, "output_tokens": msg.usage.output_tokens,
+            "asked_on": datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d"),
+        }
+        if stored and result["verdict"]:
+            write_review(stored, text, result)
+        spent = "[%s in=%d out=%d]" % (MODEL, msg.usage.input_tokens, msg.usage.output_tokens)
+    with open(a.out, "w", encoding="utf-8") as f:
+        f.write(text)
     if a.js:
-        open(a.js, "w", encoding="utf-8").write(json.dumps(result, indent=2) + "\n")
+        with open(a.js, "w", encoding="utf-8") as f:
+            f.write(json.dumps(result, indent=2) + "\n")
     if cached:
-        os.makedirs(a.cache, exist_ok=True)
-        open(cached + ".md", "w", encoding="utf-8").write(text + "\n")
-        open(cached + ".json", "w", encoding="utf-8").write(json.dumps(result, indent=2) + "\n")
+        write_review(cached, text, result)
     print(text)
-    print("\n[%s in=%d out=%d]" % (MODEL, msg.usage.input_tokens, msg.usage.output_tokens), file=sys.stderr)
+    print("\n" + spent, file=sys.stderr)
 
 
 if __name__ == "__main__":

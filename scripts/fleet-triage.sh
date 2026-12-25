@@ -56,8 +56,44 @@ PENDING="${FLEET_PENDING:-${GITHUB_WORKSPACE:-.}/triage-pending.json}"
 # in about four minutes; twelve hours means its workflow never ran at all.
 STALE_HOURS="${FLEET_STALE_HOURS:-12}"
 
+# WHAT THE UPSTREAM REVIEW HAS ALREADY ANSWERED, kept between runs by the
+# workflow. Unlike the ledger above this may expire: an entry that is gone is a
+# review asked for once more, never a wrong answer, because each one is filed
+# under a hash of everything the review was shown (question_key in
+# upstream-review.py). Empty means nothing outlives this run.
+REVIEW_STORE="${FLEET_REVIEW_STORE:-}"
+REVIEW_STORE_DAYS=45
+
 WORKDIR="$(mktemp -d)"
-trap 'rm -rf "$WORKDIR"' EXIT
+
+# A RUN THAT DIES STILL SAYS WHAT IT FOUND. From 2026-12-02 to 2026-12-24 every
+# run stopped in its last stage, a few lines before the report was handed to
+# the workflow. The bumps were pushed and judged, so all looked well,
+# while every line that needed a person was printed into a log nobody
+# opens and the report issue stood still. So the hand-over happens on the way
+# out as well, with one line more: that the run stopped, which is itself
+# something a person has to look at.
+FILED=0
+file_report() {
+  if [ -n "${GITHUB_WORKSPACE:-}" ]; then
+    cp "$REPORT" "$GITHUB_WORKSPACE/triage-report.md"
+    humans="$(grep -c 'needs a human' "$REPORT" || true)"
+    [ -n "${GITHUB_OUTPUT:-}" ] && echo "needs_human=$humans" >> "$GITHUB_OUTPUT"
+  fi
+  FILED=1
+}
+on_exit() {
+  local rc=$?
+  if [ "$rc" -ne 0 ] && [ "$FILED" -eq 0 ]; then
+    note "fleet triage: this run stopped before its end (exit $rc), so the rest of the usual report is missing — needs a human"
+    if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then cat "$REPORT" >> "$GITHUB_STEP_SUMMARY" || true; fi
+    file_report || true
+  fi
+  rm -rf "$WORKDIR"
+  exit "$rc"
+}
+# Not for a test that sources this file: its own failure is not the fleet's.
+if [ -n "${FLEET_TEST_SOURCE_ONLY:-}" ]; then trap 'rm -rf "$WORKDIR"' EXIT; else trap on_exit EXIT; fi
 
 REPORT="$WORKDIR/report.md"
 {
@@ -276,6 +312,19 @@ PY
   fi
 }
 
+# A verdict that was not asked for today says so, and on which day it was.
+kept_from() {   # kept_from <review.json>
+  jq -r 'if .kept_from then " (kept from \(.kept_from), nothing it was shown has changed)" else "" end' "$1" 2>/dev/null || true
+}
+
+# What the reviews of this run cost, in the report, because the bill grew
+# fourfold in December and the only place that showed it was the invoice.
+review_tally() {   # review_tally <review.json...>
+  jq -rs '
+    (map(select(.kept_from or .reused_from | not))) as $asked
+    | "upstream reviews: \($asked | length) asked (\($asked | map(.input_tokens // 0) | add // 0) tokens in, \($asked | map(.output_tokens // 0) | add // 0) out), \(length - ($asked | length)) kept from an earlier one"' "$@"
+}
+
 # What upstream changed between the two versions, read against this
 # template. Sets REVIEW_VERDICT and appends the text to the report and to the
 # notes that the next release carries. Outside GitHub Actions (no OIDC) the
@@ -290,9 +339,9 @@ review_bump() {
     note "$repo: upstream review skipped (no workload identity here) for $ref $oldv -> $newv"
     return 0
   fi
-  if (cd "$d" && python3 "$GITHUB_WORKSPACE/scripts/upstream-review.py" --repo "$repo" --image "$image" --from "$oldv" --to "$newv" --out "$out" --json "$js" --cache "$WORKDIR/review-cache" >/dev/null 2>"$out.err"); then
+  if (cd "$d" && python3 "$GITHUB_WORKSPACE/scripts/upstream-review.py" --repo "$repo" --image "$image" --from "$oldv" --to "$newv" --out "$out" --json "$js" --cache "$WORKDIR/review-cache" --store "$REVIEW_STORE" >/dev/null 2>"$out.err"); then
     REVIEW_VERDICT="$(jq -r '.verdict // ""' "$js" 2>/dev/null)"
-    note "$repo: upstream review of $ref $oldv -> $newv: ${REVIEW_VERDICT:-no verdict line}"
+    note "$repo: upstream review of $ref $oldv -> $newv$(kept_from "$js"): ${REVIEW_VERDICT:-no verdict line}"
     { echo; echo "<details><summary>$repo: $ref $oldv -> $newv</summary>"; echo; cat "$out"; echo; echo "</details>"; } >> "$WORKDIR/reviews.md"
     { echo; cat "$out"; } >> "$WORKDIR/reviews-$repo.md"
   else
@@ -643,9 +692,9 @@ review_provider() {
   local notes_repo="${src%%/*}/terraform-provider-${src##*/}"
   if (cd "$d" && python3 "$GITHUB_WORKSPACE/scripts/upstream-review.py" --repo "$repo" --image "$src" \
         --source "$notes_repo" --from "$oldv" --to "$newv" --compose 01-providers.tf \
-        --out "$out" --json "$js" --cache "$WORKDIR/review-cache" >/dev/null 2>"$out.err"); then
+        --out "$out" --json "$js" --cache "$WORKDIR/review-cache" --store "$REVIEW_STORE" >/dev/null 2>"$out.err"); then
     REVIEW_VERDICT="$(jq -r '.verdict // ""' "$js" 2>/dev/null)"
-    note "$repo: upstream review of $src $oldv -> $newv: ${REVIEW_VERDICT:-no verdict line}"
+    note "$repo: upstream review of $src $oldv -> $newv$(kept_from "$js"): ${REVIEW_VERDICT:-no verdict line}"
     { echo; echo "<details><summary>$repo: $src $oldv -> $newv</summary>"; echo; cat "$out"; echo; echo "</details>"; } >> "$WORKDIR/reviews.md"
     { echo; cat "$out"; } >> "$WORKDIR/reviews-$repo.md"
   else
@@ -874,14 +923,21 @@ sweep_prepared_branches() {
       # a two-major downgrade of a database that only migrates forward. The
       # branch name carries the version it prepares; main carries the version
       # it has; sort -V decides, and there is nothing for a person to weigh.
+      #
+      # `|| true` ON BOTH LOOKUPS. Most templates write the version into the
+      # tag itself and have no *_IMAGE_VERSION variable, grep then finds
+      # nothing, and under `set -e` with pipefail that nothing ended the whole
+      # run: every run from 2026-12-02 on, at the first `bump/3.8.0` branch of
+      # such a template. No variable means no version to compare, so the branch
+      # goes to a person, which is the case below.
       bver="${br#bump/}"; bver="${bver#v}"
       var="$(jq -r '.files[] | select(.filename|endswith(".yml")) | .patch // ""' <<<"$cmp" \
-             | { grep '^+' || true; } | grep -oE '\$\{[A-Z0-9_]+_IMAGE_VERSION:-' | head -1 | sed -E 's/^\$\{//; s/:-$//')"
+             | { grep '^+' || true; } | grep -oE '\$\{[A-Z0-9_]+_IMAGE_VERSION:-' | head -1 | sed -E 's/^\$\{//; s/:-$//' || true)"
       mver=""
       if [ -n "$var" ]; then
         mver="$(gh api "repos/$OWNER/$repo/contents/$(jq -r '[.files[] | select(.filename|endswith(".yml")) | .filename][0]' <<<"$cmp")?ref=main" \
                 -H "Accept: application/vnd.github.raw" 2>/dev/null \
-                | grep -oE "\\\$\\{${var}:-[^}@]*" | head -1 | sed -E 's/.*:-//; s/^v//')"
+                | grep -oE "\\\$\\{${var}:-[^}@]*" | head -1 | sed -E 's/.*:-//; s/^v//' || true)"
       fi
       if [ -n "$mver" ] && [ "$(printf '%s\n%s\n' "$bver" "$mver" | sort -V | tail -1)" = "$mver" ]; then
         if [ "$DRY_RUN" = "true" ]; then
@@ -1902,6 +1958,13 @@ apply_lags() {
 
 if [ -n "${FLEET_TEST_SOURCE_ONLY:-}" ]; then return 0; fi
 
+# upstream-review.py touches an entry each time it answers with it, so what is
+# this old belongs to a bump that was applied or dropped weeks ago.
+if [ -n "$REVIEW_STORE" ]; then
+  mkdir -p "$REVIEW_STORE"
+  find "$REVIEW_STORE" -type f -name 'review-*' -mtime "+$REVIEW_STORE_DAYS" -delete
+fi
+
 list_repos
 
 # Counters the settle pass and the refresh pass both add to: a repository
@@ -2288,7 +2351,7 @@ if [ "${#NOT_REACHED[@]}" -gt 0 ]; then
 fi
 
 if [ -f "$WORKDIR/reviews.md" ]; then
-  { echo; echo "### Upstream reviews"; echo; echo "What upstream changed for every bump this run prepared, read against the template before it moved."; cat "$WORKDIR/reviews.md"; } >> "$REPORT"
+  { echo; echo "### Upstream reviews"; echo; echo "- $(review_tally "$WORKDIR"/review-*.json)"; echo; echo "What upstream changed for every bump this run prepared, read against the template before it moved."; cat "$WORKDIR/reviews.md"; } >> "$REPORT"
 fi
 echo
 cat "$REPORT"
@@ -2319,8 +2382,4 @@ fi
 
 # The report outlives this script: the workflow turns it into an issue when a
 # line in it needs a person. Counted here, where the lines are.
-if [ -n "${GITHUB_WORKSPACE:-}" ]; then
-  cp "$REPORT" "$GITHUB_WORKSPACE/triage-report.md"
-  humans="$(grep -c 'needs a human' "$REPORT" || true)"
-  [ -n "${GITHUB_OUTPUT:-}" ] && echo "needs_human=$humans" >> "$GITHUB_OUTPUT"
-fi
+file_report
