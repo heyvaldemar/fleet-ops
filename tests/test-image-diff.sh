@@ -83,6 +83,31 @@ check("and sends the reader back to the notes", "judge on the notes alone" in ou
 check("and claims no difference either way", "do not differ" in out, False)
 
 print()
+print("=== the token stays with the registry ===")
+# A blob is answered with a redirect to a storage host, and the address is
+# already signed. The request urllib builds for it must not carry the token.
+import urllib.request
+sent = []
+def no_network(req, timeout=None):
+    sent.append(req)
+    raise AssertionError("the network was asked")
+real_urlopen = urllib.request.urlopen
+urllib.request.urlopen = no_network
+try:
+    try:
+        m._get("registry-1.docker.io", "library/ghost", "blobs", "sha256:0", "a-token", raw=True)
+    except AssertionError:
+        pass
+finally:
+    urllib.request.urlopen = real_urlopen
+first = sent[-1]
+check("the registry is sent the token", first.get_header("Authorization"), "Bearer a-token")
+moved = urllib.request.HTTPRedirectHandler().redirect_request(
+    first, None, 307, "Temporary Redirect", {}, "https://storage.example/blob?signature=x")
+check("the storage host it redirects to is not", moved.get_header("Authorization"), None)
+check("and is still told what we accept", moved.get_header("Accept"), m.ACCEPT)
+
+print()
 print("=== one live read, so the parser has met a real registry ===")
 try:
     cfg = m.image_config("ghost", "6.65.0")

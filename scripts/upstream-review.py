@@ -313,10 +313,16 @@ def _token(host, repo):
 
 def _get(host, repo, kind, ref, token, raw=False):
     url = "https://%s/v2/%s/%s/%s" % ("ghcr.io" if host == "lscr.io" else host, repo, kind, ref)
-    headers = {"Accept": ACCEPT}
+    req = urllib.request.Request(url, headers={"Accept": ACCEPT})
     if token:
-        headers["Authorization"] = "Bearer " + token
-    req = urllib.request.Request(url, headers=headers)
+        # THE TOKEN IS FOR THE REGISTRY, NOT FOR WHERE IT SENDS US. A blob is
+        # answered with a redirect to a storage host, the address already
+        # signed, and urllib copies ordinary headers onto that request. Some
+        # stores answer 400 to a signed address that also carries a token: on
+        # 2026-12-25 the 14:19Z run got a 400 from Docker Hub image after
+        # image, 13 reviews were written without the comparison, and the
+        # 23:28Z run, where the reads worked, paid for all 13 again.
+        req.add_unredirected_header("Authorization", "Bearer " + token)
     with urllib.request.urlopen(req, timeout=30) as r:
         return r.read() if raw else json.load(r)
 
