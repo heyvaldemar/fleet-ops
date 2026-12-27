@@ -1,45 +1,10 @@
 [
   {
-    "repo": "affine-traefik-letsencrypt-docker-compose",
-    "sha": "e5b3bab6a58b0e345f5871319f7bed8ee95d6796",
+    "repo": "minecraft-server-proxy-docker-compose",
+    "sha": "9682c9a873db5fb897c5b18b08cfcf985f2260ba",
     "wf": "Deployment Verification",
     "kind": "digest",
-    "pushed_at": "2026-12-27T14:03:27Z"
-  },
-  {
-    "repo": "confluence-traefik-letsencrypt-docker-compose",
-    "sha": "a3835462e56473abf387a5edfd1b5d0c328856b9",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-27T14:04:55Z"
-  },
-  {
-    "repo": "glpi-traefik-letsencrypt-docker-compose",
-    "sha": "3a8b5f1d9b6a7a8c13e6e700a3634ad8cb3564ea",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-27T14:07:04Z"
-  },
-  {
-    "repo": "owncloud-traefik-letsencrypt-docker-compose",
-    "sha": "5f9fab00ea6adbdcce4b0819e097a1fdca2278b1",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-27T14:10:09Z"
-  },
-  {
-    "repo": "tf2-server-docker-compose",
-    "sha": "19ef78737c79426a15d5e40bab3b09b41e2e39ee",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-27T14:11:09Z"
-  },
-  {
-    "repo": "zammad-traefik-letsencrypt-docker-compose",
-    "sha": "bd35a91c804d0a4d3e99aaee2a134dec4fd1c4a8",
-    "wf": "Deployment Verification",
-    "kind": "digest",
-    "pushed_at": "2026-12-27T14:12:38Z",
-    "review": "\n## Upstream changes 7.2.4 -> 7.3.1\n\n**Verdict:** NEEDS ATTENTION \u2014 no breaking container-level change (image config is identical), but this range carries a mandatory search-index rebuild and several behaviour changes that affect integrations, customer-facing search, and SSO/proxy headers.\n\n### Breaking changes\n- Ticket search for customer accounts now matches only non-internal articles plus a fixed set of ticket fields; `GET /api/v1/tickets/search`'s `condition` parameter and the GraphQL `filter` argument reject other conditions for customers: *\"the search now matches only non-internal articles with their attachments and the ticket fields `title`, `number`, `hook_number`, `state.name`, `group.name`, `customer.firstname`, `customer.lastname` and `organization.name`\"*.\n- SSO login now rejects conflicting login sources and the Docker image's shipped nginx config now also clears the `Remote-User` header: *\"The Docker images rebuild their nginx configuration from the shipped one on every start, so the change applies to them automatically.\"* This template runs the official image, so the header-clearing change applies automatically on upgrade \u2014 no compose edit needed, but if a reverse proxy in front of Traefik injects `Remote-User`/`X-Forwarded-User`, review that it only ever sends one consistent login source, or SSO logins will start failing with `401`.\n- Unprocessable inbound emails no longer create `FailedEmail` records; they become tickets titled \"Unprocessable email\" instead: *\"No new `FailedEmail` records are created, so the health check and the system report no longer report new failures; records that exist before the update are kept and not migrated.\"*\n- Knowledge base search index content changed from HTML-escaped to plain text, changing `POST /api/v1/knowledge_bases/search` response shape (`title`/`body`/`subtitle` now always HTML-escaped, `highlight` key removed from `result`): *\"Rebuild the search index after the update: `zammad run rake zammad:searchindex:rebuild`\"*.\n- Import mode now also forces maintenance mode for non-`admin.maintenance` users: *\"An instance running in import mode now automatically runs in maintenance mode as well.\"*\n- Deleting organizations via API now requires `admin.organization` (deprecated since 7.2, enforced now): *\"the endpoint now requires `admin.organization`, and agent tokens receive `403 Forbidden`.\"*\n- `Channel::EmailParser#process` lost its third argument; custom code calling it with three arguments will raise `ArgumentError`.\n- Indexes on name-like columns (`name`, `login`, `locale`, `alias`, or ending in `name`) are no longer silently turned into `LOWER()` expression indexes in custom package migrations.\n\n### Variables\n- None. No variable renamed, removed, or newly required by this range in the compose file or `.env.example`.\n\n### Data and dependencies\n- Elasticsearch is required and already pinned in this template (`elasticsearch:8.19.26`) as it was before this upgrade \u2014 not a new requirement introduced by 7.3.1, but worth noting the mandatory reindex below needs it reachable.\n- No new database version requirement stated in the notes for this range.\n\n### Before applying\n- Rebuild the search index after upgrading, since Elasticsearch is enabled in this template: `docker compose exec railsserver zammad run rake zammad:searchindex:rebuild` (per the knowledge base indexing change).\n- If any integration reads from `GET /api/v1/knowledge_bases/search`, update it for the new always-HTML-escaped `title`/`body`/`subtitle` fields and the removed `highlight` key.\n- If any integration performs ticket searches as a customer account using field syntax beyond the newly allowed fields, update those queries \u2014 they will silently return fewer or no results.\n- Check for any custom triggers/integrations relying on `FailedEmail` records or the health check's \"emails that could not be processed\" metric; watch for tickets titled \"Unprocessable email\" instead going forward.\n- If any API token with only `ticket.agent` deletes organizations, switch it to one with `admin.organization` before upgrading (this was already deprecated at 7.2.4 and is now enforced).\n- Take a database/volume backup before upgrading, per normal operational practice \u2014 no irreversible migration is called out in the notes read, but the knowledge-base reindex and organization-sharing groundwork (slated for 7.4, not yet in this range) make a backup prudent.\n- No manual compose or `.env` edits are required for this upgrade.\n\n### Notes read\n- Upstream release notes: 7.3.1 (links only, no inline content beyond pointers to GitHub/release pages).\n- Baseline: 7.2.4 (links only, given as baseline, not a change).\n- `BREAKING_CHANGES.md`, sections \"Upcoming releases\", \"7.3\", and \"7.2\" (top 30000 of 63981 characters, newest first) \u2014 the \"7.3\" section is the one covering this upgrade range; \"Upcoming releases\" (targeted at 7.4/8.0) and \"7.2\" (already in effect at the 7.2.4 baseline) are reported only where relevant for forward awareness or already-true dependencies, not counted as new breaking changes in this range.\n\n## Upstream changes 8.19.26 -> 8.19.27\n\n**Verdict:** SAFE TO APPLY \u2014 the release notes content for 8.19.27 was not actually provided (only the title/link line), the image configuration is unchanged in every behaviourally relevant field, and this is a patch-level bump within the already-deployed 8.x line.\n\n### Breaking changes\n- none found in the notes \u2014 only a title, date and a link to the hosted release notes page were supplied for v8.19.27; no actual change text was included.\n\n### Variables\n- none \u2014 `ZAMMAD_ELASTICSEARCH_IMAGE_VERSION=8.19.26` (compose default and `.env.example` comment) is the only place the version appears, and nothing in the (missing) notes requires renaming or adding a variable.\n\n### Data and dependencies\n- none identified in this range. (Note, as baseline only, already true at 8.19.26, not a change: the compose file already runs Elasticsearch single-node with `xpack.security.enabled=false`, bundled with Zammad 7.2.4 \u2014 this is the existing deploy, not something this upgrade introduces.)\n\n### Before applying\n- Since the actual 8.19.27 release-notes body was not retrievable from the data given, check by hand before applying:\n  - Open https://www.elastic.co/guide/en/elasticsearch/reference/8.19/release-notes-8.19.27.html and confirm there are no listed breaking changes or security fixes requiring action.\n  - Confirm Zammad 7.2.4 still lists Elasticsearch 8.19.x as a supported search backend (no change expected, but worth a quick check given a minor bump).\n  - Take a normal snapshot/backup of `elasticsearch-data` before restarting the container, as routine precaution for any version bump.\n\n### Notes read\n- v8.19.27 (2026-12-22) \u2014 title, date and release-notes link only; no change descriptions were included in the supplied text, so the breaking-changes and data/dependencies sections above are based on absence of content, not confirmed absence of changes.\n- v8.19.26 (2026-11-23) \u2014 baseline, same format (title/date/link only, no body).\n- v9.5.8, v9.6.0, v9.4.10 \u2014 out of range (9.x line), not applicable to this 8.19.26\u21928.19.27 move, not read for content.\n- CHANGELOG.md \u2014 contains no changelog, only a pointer to the same hosted release-notes page.\n"
+    "pushed_at": "2026-12-27T23:13:51Z",
+    "review": "\n## Upstream changes 2026.12.1 -> 2026.12.2\n\n**Verdict:** SAFE TO APPLY \u2014 the notes contain only dependency bumps, and the image configurations are confirmed identical in every behaviour-affecting field.\n\n### Breaking changes\n- none found in the notes\n\n### Variables\n- none\n\n### Data and dependencies\n- none. The only substantive line is `* Update dependency itzg/mc-image-helper to v1.84.0`, an internal helper tool bump with no companion service version named and no variable or path affected.\n\n### Before applying\n- none required. A routine `docker compose pull && docker compose up -d` (or bumping `MINECRAFT_SERVER_IMAGE_VERSION` to `2026.12.2`) is sufficient.\n\n### Notes read\n- 2026.12.2 (target)\n- 2026.12.1 (baseline, the version the template currently runs)\n"
   }
 ]
