@@ -1,0 +1,11 @@
+[Unit]
+Description=Fleet power-loss drill: look for work every ten minutes
+
+[Timer]
+# From :07, after the benchmark's runner has asked its queue at :05.
+OnCalendar=*-*-* *:07/10:00 UTC
+Persistent=false
+WakeSystem=false
+
+[Install]
+WantedBy=timers.target

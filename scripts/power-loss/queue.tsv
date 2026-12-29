@@ -1,0 +1,56 @@
+# The templates, in the order they are drilled, and the minutes a unit of each
+# may take, at most 50: where the benchmark runs too, a unit starts only when
+# its limit ends before that runner next asks its queue at :05. The two controls
+# are not listed: they run first, on their own, every time the harness changes.
+# A release with no tests/dr-drill.sh is recorded "not measured" without a guest.
+# template	minutes
+wordpress	35
+gitea	35
+nextcloud	45
+ghost	35
+keycloak	35
+gitlab	50
+zabbix	45
+grafana	35
+vaultwarden	35
+mattermost	35
+wikijs	35
+forgejo	35
+uptime-kuma	35
+portainer	35
+authelia	35
+outline-keycloak	45
+immich	45
+seafile	45
+sonarqube	45
+jellyfin	35
+homeassistant	35
+rocketchat	45
+nocodb	35
+docmost	35
+owncloud	45
+joomla	35
+glpi	45
+xwiki	45
+dify	50
+ollama	50
+anythingllm	50
+jira	50
+confluence	50
+bitbucket	50
+mailu	50
+zammad	50
+otrs	50
+nextcloud-onlyoffice	50
+mssql-server	35
+affine	45
+romm	35
+navidrome	35
+audiobookshelf	35
+beszel	35
+homebox	35
+homepage	35
+dashy	35
+dozzle	35
+sftp	35
+webrcade	35

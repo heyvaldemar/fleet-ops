@@ -10,6 +10,16 @@ check or a job, a patch fixes one.
 ## [Unreleased]
 
 ### Added
+- **A power-loss drill for the templates** (`scripts/power-loss/`,
+  [docs/power-loss.md](docs/power-loss.md)). A template is brought up in a new
+  QEMU guest with the steps of its own workflow, markers are written, QEMU is
+  killed, and the same disk is started again untouched: which services come
+  back by themselves, after how long, and is the data there. Two controls, a
+  stack that may not restart and a marker removed from the disk, have to be
+  flagged before any template is believed. The guest reaches the internet and
+  nothing private. A release with no restore drill of its own is recorded as not
+  measured. Where the agent-security-benchmark night runner is installed, its
+  queue comes first.
 - **A security advisory check a repository can opt into.**
   `templates/check-advisories.py` reads the advisories each pinned project
   publishes at its own repository and fails when one names the pinned version at

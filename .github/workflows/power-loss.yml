@@ -1,0 +1,223 @@
+name: Power loss, proved on a runner
+
+# The drill of docs/power-loss.md, end to end on a GitHub runner that has
+# /dev/kvm: the wall shown shut and shown open, the drill installed the way its
+# owner installs it and started through its own user service. The two controls
+# go first and each has to be flagged; only then are three templates on
+# different bases drilled. By hand, or when the drill itself changes. There is
+# no schedule: the fleet is drilled on the owner's machine.
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "scripts/power-loss/**"
+      - ".github/workflows/power-loss.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: power-loss-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  controls:
+    name: A control that has to be flagged (${{ matrix.kind }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {kind: control-norestart, template: wordpress}
+          - {kind: control-lost, template: wordpress}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      KIND: ${{ matrix.kind }}
+      TEMPLATE: ${{ matrix.template }}
+    steps: &unit
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Room for a guest, and /dev/kvm for this user
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
+          df -h / | tail -1
+          free -g | sed -n 2p
+          nproc
+          [ -e /dev/kvm ] || { echo "::error::this runner has no /dev/kvm"; exit 1; }
+          sudo chmod 666 /dev/kvm
+          # A user manager for a user nobody logged in as, which a person's
+          # own machine has from the login.
+          sudo loginctl enable-linger "$USER"
+          for _ in $(seq 1 30); do [ -S "/run/user/$(id -u)/bus" ] && break; sleep 1; done
+          echo "XDG_RUNTIME_DIR=/run/user/$(id -u)" >> "$GITHUB_ENV"
+          echo "DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/$(id -u)/bus" >> "$GITHUB_ENV"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: The one command that needs root, as install.sh prints it
+        run: |
+          ./scripts/power-loss/install.sh --plan | tee plan.txt
+          line="$(grep -E '^  sudo ' plan.txt | sed 's/^  //' || true)"
+          sudo apt-get update -qq
+          [ -z "$line" ] || bash -euo pipefail -c "$line" > /dev/null
+          rm plan.txt
+
+      - name: What guest.lock pins, each held to its sha256
+        run: PL_NO_UNITS=1 ./scripts/power-loss/install.sh
+
+      - name: Private addresses that could answer
+        run: |
+          # The private addresses a guest will try, on this machine, so that
+          # each has somebody to answer it if the wall lets a request through.
+          probes="$(python3 -I scripts/power-loss/pl.py probes)"
+          for a in ${probes#* }; do sudo ip addr add "$a/32" dev lo; done
+          # An address of this machine's own that is in no private range, on a
+          # network of its own (203.0.113.0/24 is for examples), and the one
+          # the runner itself has.
+          sudo ip link add pl-own type bridge
+          sudo ip addr add 203.0.113.77/28 dev pl-own
+          sudo ip link set pl-own up
+          echo "PROBE_ALSO=$(ip -4 -o route get 1.1.1.1 | sed -n 's/.* src \([^ ]*\).*/\1/p')" >> "$GITHUB_ENV"
+          python3 -I scripts/power-loss/pl.py closed
+
+      - name: The wall, shown shut and shown open
+        run: |
+          python3 -m http.server 18077 --bind 203.0.113.77 >/dev/null 2>&1 &
+          server=$!
+          sleep 2
+          curl -sf -m 5 -o /dev/null http://203.0.113.77:18077/   # without the wall: it answers
+          mkdir -p "$RUNNER_TEMP/wall"
+          rc=0
+          ./scripts/power-loss/wall.sh "$RUNNER_TEMP/wall" "18077 18078" curl -sf -m 5 -o /dev/null http://203.0.113.77:18077/ || rc=$?
+          kill "$server"
+          [ "$rc" != 0 ] || { echo "::error::a guest would have reached this machine"; exit 1; }
+          grep -q '203.0.113.77' <(jq -c '.nftables[] | select(.set.name? == "at_start") | .set.elem' "$RUNNER_TEMP/wall/wall.json")
+          # and the way out is there: the wall shuts the private doors, not all of them
+          ./scripts/power-loss/wall.sh "$RUNNER_TEMP/wall" "18077 18078" curl -sf -m 20 -o /dev/null https://github.com/
+
+      - name: Install, and install again
+        run: |
+          mkdir -p ~/.config/fleet-power-loss
+          # One unit and no other. Disk and memory are told this runner's size;
+          # KVM, the wall, other guests and the network are asked of it.
+          printf '%s\n' "PL_ONLY=\"$KIND $TEMPLATE\"" GUEST_CPUS=2 GUEST_MEM_GIB=5 GUEST_DISK_GIB=40 PL_DISK_NEED_GIB=8 \
+            GITHUB_ACTIONS=true "PROBE_ALSO=$PROBE_ALSO" \
+            "EAR_ON=\"127.0.0.1 $(python3 -I scripts/power-loss/pl.py probes | cut -d' ' -f2-)\"" \
+            > ~/.config/fleet-power-loss/conf
+          ./scripts/power-loss/install.sh
+          ./scripts/power-loss/install.sh | tee again.txt
+          if grep '^  1\. get ' again.txt; then echo "::error::a second install would download again"; exit 1; fi
+          grep -q 'the two user units are here and are this checkout.s' again.txt
+          rm again.txt
+          systemctl --user is-enabled fleet-power-loss.timer
+          # one unit is wanted here, so the timer does not get to start another
+          systemctl --user stop fleet-power-loss.timer
+
+      - name: A shut gate starts nothing and says why
+        run: |
+          # the timer may have started the unit already: then there is nothing to ask
+          if ! systemctl --user is-active -q fleet-power-loss.service; then
+            GATE_POWER=battery python3 -I scripts/power-loss/pl.py gates | tee said.txt
+            grep -q 'not on mains power' said.txt
+            GATE_BENCH=waiting PL_DISK_NEED_GIB=8 python3 -I scripts/power-loss/pl.py gates | tee said.txt
+            grep -q "the benchmark's queue is not empty" said.txt
+            rm said.txt
+          fi
+
+      - name: One unit, through the timer's own service
+        run: |
+          rc=0
+          systemctl --user start fleet-power-loss.service || rc=$?
+          journalctl --user -u fleet-power-loss.service --no-pager -o cat | tail -n 60
+          cat ~/.local/state/fleet-power-loss/status.json
+          exit "$rc"
+
+      - name: The record, held to what it has to say
+        run: |
+          python3 - ~/.local/state/fleet-power-loss/records/*.json <<'PY'
+          import json, os, sys
+          assert len(sys.argv) == 2, "one record wanted: %s" % sys.argv[1:]
+          rec = json.load(open(sys.argv[1]))
+          line = json.dumps(rec, sort_keys=True)
+          print(line)
+          with open(os.environ["GITHUB_STEP_SUMMARY"], "a") as f:
+              f.write("```\n" + line + "\n```\n")
+          assert rec["kind"] == os.environ["KIND"] and rec["template"] == os.environ["TEMPLATE"]
+          assert rec["result"] == "measured", rec.get("reason")
+          wall = rec["wall"]
+          assert wall["probes"] == wall["stopped_first_boot"] == wall["stopped_second_boot"] >= 7
+          assert wall["reached_this_machine"] == 0
+          # and it stood with the image cache on, the one thing the guest reaches that is not the internet
+          assert rec["cache"] is True
+          # every image was read back under the digest its compose file pins
+          assert rec["images_by_digest"] >= 2, rec["images_by_digest"]
+          if rec["kind"] == "control-norestart":
+              assert rec["control_ok"] is True and rec["came_up"] is False and rec["failed"]
+          elif rec["kind"] == "control-lost":
+              assert rec["control_ok"] is True and rec["came_up"] is True and rec["data"] == "lost"
+              assert rec["markers"]["file_settled"] is False and rec["markers"]["db_settled"] is True
+          else:
+              # what a template does is its answer, not the check's: the record has to hold one
+              assert rec["came_up"] in (True, False) and rec["data"] in ("intact", "lost", "unknown")
+          PY
+
+      - name: Nothing is left running
+        if: always()
+        run: |
+          state=~/.local/state/fleet-power-loss
+          test ! -e "$state/guest"
+          for p in qemu-system-x86 slirp4netns registry; do
+            if pgrep -x "$p" > /dev/null; then echo "$p is still running"; exit 1; fi
+          done
+          ./scripts/power-loss/install.sh --remove
+          test ! -e ~/.config/systemd/user/fleet-power-loss.timer
+
+      - name: What the guest said
+        if: failure()
+        run: |
+          for d in ~/.local/state/fleet-power-loss/logs/*/; do
+            for f in "$d"console.*.log; do
+              echo "== $f"
+              tr -d '\r' < "$f" | grep -vE '^\[ *[0-9.]+\]|systemd\[1\]' | tail -n 150 || true
+            done
+            cat "$d"report.*.jsonl | cut -c1-600 || true
+          done
+
+      - name: Keep the record and the logs
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: power-loss-${{ matrix.kind }}-${{ matrix.template }}
+          path: |
+            ~/.local/state/fleet-power-loss/records
+            ~/.local/state/fleet-power-loss/logs
+            ~/.local/state/fleet-power-loss/status.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  templates:
+    name: One template in a guest (${{ matrix.template }})
+    needs: controls
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # mariadb behind PHP, postgres behind a Go binary, postgres behind PHP
+          # with a cache
+          - {kind: template, template: wordpress}
+          - {kind: template, template: gitea}
+          - {kind: template, template: nextcloud}
+    runs-on: ubuntu-latest
+    timeout-minutes: 75
+    env:
+      KIND: ${{ matrix.kind }}
+      TEMPLATE: ${{ matrix.template }}
+    steps: *unit

@@ -1,0 +1,15 @@
+# What a guest is made of, pinned by sha256. install.sh downloads exactly this
+# and refuses anything else. The image and the containerd/Docker packages are
+# the ones a GitHub runner of the templates' own CI would have.
+# "wall" is what the wall drops and what a guest has to try, as the night
+# runner of agent-security-benchmark reads them off the machine: one list of the
+# internet's and not the internet's addresses, kept in one place.
+# kind	name	url	sha256
+wall	night.py	https://raw.githubusercontent.com/heyvaldemar/agent-security-benchmark/fef43243f7cd1be72223a1b8e2b66b76d2858f29/local/linux/night.py	087a4983c5abb98d3bacc4816003cd4696a28c2ca082f0bef344994a58a10796
+image	ubuntu-24.04	https://cloud-images.ubuntu.com/releases/noble/release-20261213/ubuntu-24.04-server-cloudimg-amd64.img	ce8aacfc51dca2628edf87901336f21d0443bb9961d8523e727f33d76c2c77e2
+deb	containerd.io	https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/containerd.io_1.7.29-1~ubuntu.24.04~noble_amd64.deb	e1be8369c16c8dcc3c8e45ee9f3ff8322bd92ef735ec2ab60675877ab7cc262b
+deb	docker-ce	https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce_28.0.4-1~ubuntu.24.04~noble_amd64.deb	fd13d5ecb1e6019ed7ecb6c10b9df67e21ccac7c99906fc95111e8c43e9f2113
+deb	docker-ce-cli	https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-ce-cli_28.0.4-1~ubuntu.24.04~noble_amd64.deb	b1069d84a0b4d9ecb196df7890e0aa872a738c227403507d0e9cb5aa7ce1568f
+deb	docker-compose-plugin	https://download.docker.com/linux/ubuntu/dists/noble/pool/stable/amd64/docker-compose-plugin_2.38.2-1~ubuntu.24.04~noble_amd64.deb	098185f3421e8e734c1b016934937cf88da4cda5c78b76fe74e7340e26f490a0
+bin	jq	https://github.com/jqlang/jq/releases/download/jq-1.8.2/jq-linux-amd64	b1c22172dd303f3be49e935aa56aa48a8b7a46e0bc838b4997d3bb451495870f
+cache	registry	https://github.com/distribution/distribution/releases/download/v3.1.5/registry_3.1.5_linux_amd64.tar.gz	7f3a513972b879e16d3dda6f95699b71504c953f27516894c76c025472c1808b

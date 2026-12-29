@@ -42,7 +42,7 @@ jobs:
       - name: Undefined names, unused imports
         run: |
           python3 -m pip install --quiet pyflakes
-          python3 -m pyflakes scripts/*.py templates/*.py
+          python3 -m pyflakes scripts/*.py scripts/power-loss/*.py templates/*.py
 
       - name: ShellCheck
         # The pinned container, not the runner's preinstalled shellcheck. The
@@ -52,7 +52,7 @@ jobs:
         # depends on the machine, which is the opposite of what a gate is for.
         run: |
           docker run --rm -v "$PWD:/mnt" -w /mnt \
-            koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d scripts/*.sh tests/*.sh
+            koalaman/shellcheck@sha256:bb596a0d169b85ddd81d8b6d3a2ff6d5baf5fca10b97f575ebc647c3dff62b3d scripts/*.sh scripts/power-loss/*.sh tests/*.sh
 
       - name: No credential in a URL
         # A token in a URL is a command-line argument, which any process on

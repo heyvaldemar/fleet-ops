@@ -1,0 +1,12 @@
+[Unit]
+Description=Fleet power-loss drill: one template after another
+
+[Service]
+Type=oneshot
+EnvironmentFile=-%h/.config/fleet-power-loss/conf
+ExecStart=/usr/bin/python3 -I -B @ROOT@/scripts/power-loss/pl.py run
+NoNewPrivileges=yes
+UMask=0077
+Nice=5
+TimeoutStartSec=8h
+KillMode=control-group
