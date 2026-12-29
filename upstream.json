@@ -91,6 +91,11 @@
    "found_in": "terraria-server-docker-compose"
   },
   {
+   "url": "https://github.com/Pryaxis/TShock/pull/3334#issuecomment-8142136050",
+   "role": "test of the fix on the reproducer",
+   "found_in": "terraria-server-docker-compose"
+  },
+  {
    "url": "https://github.com/cypress-io/cypress-documentation/pull/7035",
    "role": "pull request",
    "found_in": "cypress-cloud-triage-agent"
