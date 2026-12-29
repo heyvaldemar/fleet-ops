@@ -372,6 +372,31 @@ expect "a check-freshness.py with no freshness.json is caught" "$WORK/kfreshcfg"
 d="$(fixture kfreshkey)"; edit "$d/freshness.json" 's/"checks"/"tool_lock": [], "checks"/'
 expect "a freshness.json key the check does not know is caught" "$WORK/kfreshkey" "key(s) this check does not know: tool_lock"
 
+# The advisory check (templates/check-advisories.py) is opted into: no
+# repository has to carry it, one that does carries the template byte for byte
+# with an advisories.json the check accepts.
+opted_in() {         # opted_in <case> -> a copy that carries the advisory check
+  local d; d="$(fixture "$1")"
+  cp "$ROOT/templates/check-advisories.py" "$d/scripts/check-advisories.py"
+  printf '{"watch": {"argo-cd": {"repository": "argoproj/argo-cd", "version": {"file": "README.md", "pattern": "(x)"}, "expect": ["GHSA-32j2-vqvw-hj3m"]}}}\n' > "$d/advisories.json"
+  printf '%s' "$d"
+}
+
+d="$(opted_in kadvcontrol)"
+expect_clean "a repository that opts into the advisory check is conforming" "$WORK/kadvcontrol"
+
+d="$(opted_in kadvcopy)"; printf '\n# a local fix\n' >> "$d/scripts/check-advisories.py"
+expect "a check-advisories.py that is not the fleet's template is caught" "$WORK/kadvcopy" "is not fleet-ops templates/check-advisories.py byte for byte"
+
+d="$(opted_in kadvcfg)"; rm -f "$d/advisories.json"
+expect "a check-advisories.py with no advisories.json is caught" "$WORK/kadvcfg" "has no advisories.json"
+
+d="$(opted_in kadvorphan)"; rm -f "$d/scripts/check-advisories.py"
+expect "an advisories.json that nothing reads is caught" "$WORK/kadvorphan" "has no scripts/check-advisories.py to read it"
+
+d="$(opted_in kadvkey)"; edit "$d/advisories.json" 's/"watch"/"ignore": [], "watch"/'
+expect "an advisories.json key the check does not know is caught" "$WORK/kadvkey" 'takes "watch" and "reviewed", nothing else'
+
 echo
 echo "passed: $PASSED   failed: $FAILED"
 [ "$FAILED" -eq 0 ]

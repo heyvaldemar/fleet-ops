@@ -9,6 +9,18 @@ check or a job, a patch fixes one.
 
 ## [Unreleased]
 
+### Added
+- **A security advisory check a repository can opt into.**
+  `templates/check-advisories.py` reads the advisories each pinned project
+  publishes at its own repository and fails when one names the pinned version at
+  critical or high. It also fails when it could not ask, after three tries: an
+  empty answer from a project that has published advisories, a version it cannot
+  read from the pinned file and a serious advisory whose range it cannot read are
+  all "not checked", never "clean". A reading recorded in `advisories.json` holds
+  only for the revision of the advisory it was made against and the version it
+  was read for. Conformance holds a copy to the template byte for byte; no
+  repository has to carry one.
+
 ### Changed
 - **The catalog and the profile line open on the main lines.** They were printed
   in the order the matching rules need, so a reader met 51 application templates

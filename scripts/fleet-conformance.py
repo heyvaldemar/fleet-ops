@@ -1608,6 +1608,42 @@ def freshness_findings(repo):
     return bad
 
 
+# --- The security advisory check, where a repository opts in --------------------
+#
+# The freshness check says a pin is behind, never that it is dangerous.
+# templates/check-advisories.py reads each pinned project's own security
+# advisories. No repository has to carry it; one that does carries it byte for
+# byte, with an advisories.json the check itself accepts.
+ADVISORIES_TEMPLATE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "templates", "check-advisories.py")
+
+
+def advisories_findings(repo):
+    copy = repo.read("scripts/check-advisories.py")
+    cfg = repo.read("advisories.json")
+    if copy is None:
+        return ["advisories.json has no scripts/check-advisories.py to read it"] if cfg is not None else []
+    with open(ADVISORIES_TEMPLATE, encoding="utf-8") as f:
+        template = f.read()
+    bad = []
+    if copy != template:
+        bad.append("scripts/check-advisories.py is not fleet-ops templates/check-advisories.py byte for byte: "
+                   "copy the template, and put what this repository watches in advisories.json")
+    if cfg is None:
+        bad.append("scripts/check-advisories.py has no advisories.json to say what it watches")
+        return bad
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("advisories_template", ADVISORIES_TEMPLATE)
+    canon = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(canon)
+    try:
+        canon.validate_config(json.loads(cfg))
+    except ValueError as e:
+        bad.append("advisories.json is not JSON: %s" % e)
+    except canon.ConfigError as e:
+        bad.append(str(e))
+    return bad
+
+
 def check_repo(repo, exempt=None):
     """Returns a list of failures. An empty list means the repo conforms.
     Declared exemptions are appended to `exempt`, never to the failures."""
@@ -1620,19 +1656,19 @@ def check_repo(repo, exempt=None):
 
     kind = fleet_kind.kind_of(repo.name)
     if kind == "kubernetes":
-        return kubernetes_rules(repo, names) + freshness_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
+        return kubernetes_rules(repo, names) + freshness_findings(repo) + advisories_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
     if fleet_kind.kind_from_files(names) == "kubernetes":
         return ["its files are a Kubernetes platform, but its name puts it outside the Kubernetes rules (scripts/fleet_kind.py)"]
     if kind == "focused":
-        return focused_rules(repo, names) + freshness_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
+        return focused_rules(repo, names) + freshness_findings(repo) + advisories_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
     if fleet_kind.kind_from_files(names) == "focused":
         return ["its files are a focused Kubernetes repository, but its name puts it outside those rules (scripts/fleet_kind.py)"]
     if kind == "measured":
-        return measured_rules(repo, names) + freshness_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
+        return measured_rules(repo, names) + freshness_findings(repo) + advisories_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
     if fleet_kind.kind_from_files(names) == "measured":
         return ["its files are a measured Kubernetes repository, but its name puts it outside those rules (scripts/fleet_kind.py)"]
     if kind == "evidence":
-        return evidence_rules(repo, names) + freshness_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
+        return evidence_rules(repo, names) + freshness_findings(repo) + advisories_findings(repo) + workflow_claims(repo) + changelog_claims(repo, exempt)
     if fleet_kind.kind_from_files(names) == "evidence":
         return ["its files are an evidence repository, but its name puts it outside those rules (scripts/fleet_kind.py)"]
 

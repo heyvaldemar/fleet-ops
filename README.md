@@ -25,6 +25,8 @@ What it produces is public: [heyvaldemar.com/evidence](https://heyvaldemar.com/e
 
 The rollouts under `scripts/rollout-*.sh` are the one-shot waves that took the fleet from one state to the next: branch rules, security policies, signed releases, the badge, the prune test. Each one is idempotent and names what it left alone.
 
+The files a repository carries byte for byte are in `templates/`. One of them a repository opts into: `check-advisories.py`, with an `advisories.json` naming what it pins, reads each upstream project's own security advisories at its repository and fails when one names the pinned version at critical or high, or when it could not ask. It exists because a freshness check says a pin is behind, never that it is dangerous, and a project's advisory can reach a scanner's database days or weeks after it is published. It sees only what a project publishes there: a fix shipped with no advisory is invisible to it. Conformance holds a copy to the template, and `tests/test-check-advisories.sh` breaks its rules one by one and expects its selftest to fail each time.
+
 ## The rules it runs on
 
 - **A check that cannot fail is not a check.** Every rule has a test that plants the violation and fails if the rule stays quiet. `tests/` holds 470 such cases.
