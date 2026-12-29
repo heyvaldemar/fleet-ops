@@ -18,8 +18,10 @@ check or a job, a patch fixes one.
   read from the pinned file and a serious advisory whose range it cannot read are
   all "not checked", never "clean". A reading recorded in `advisories.json` holds
   only for the revision of the advisory it was made against and the version it
-  was read for. Conformance holds a copy to the template byte for byte; no
-  repository has to carry one.
+  was read for. Every run names, in a line of its own, what only one inference
+  cleared: a range with no upper bound, read as ending at the highest fix.
+  Conformance holds a copy to the template byte for byte; no repository has to
+  carry one.
 
 ### Changed
 - **The catalog and the profile line open on the main lines.** They were printed

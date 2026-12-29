@@ -55,6 +55,10 @@ range names a later version of that line; and a range with no upper bound ends
 at the highest fix, unless it starts after it. What cannot be read is
 not checked, which fails the run for a critical or high advisory as an affected
 pin does.
+
+The second of those two is an inference about a range that has no end, so what
+it decides is in view: every run names, in a line of its own, the advisories
+that only that reading keeps from counting against the pin.
 """
 import json
 import os
@@ -75,6 +79,8 @@ ANY = 10 ** 9  # the "x" of 1.2.x, and the open end of "<= 1.2"
 ADVISORY_ID = re.compile(r"GHSA(-[23456789cfghjmpqrvwx]{4}){3}")
 
 security, not_checked, warnings, notes = [], [], [], []
+# (name, advisory id, severity) cleared only because an open range was ended.
+by_open_end = []
 
 
 class ConfigError(Exception):
@@ -203,9 +209,9 @@ def alternative(text, pinned):
     return above and below, high is not None, above and held, [b for b, _ in lowers if b <= pinned]
 
 
-def affects(row, pinned, least=3):
+def affects(row, pinned, least=3, open_ends=True):
     """True, False, or None (cannot be read) for one row of an advisory's
-    "vulnerabilities"."""
+    "vulnerabilities". open_ends=False leaves a range with no upper bound open."""
     patched = fixed_versions(row, least)
     text = str(row.get("vulnerable_version_range") or "").replace("`", "").replace("\\", "").strip()
     verdicts = [alternative(a, pinned) for a in re.split(r"\|\||;", text) if a.strip()]
@@ -229,20 +235,20 @@ def affects(row, pinned, least=3):
         return False
     if not hit:
         return False
-    if (patched and not any(bounded for _, bounded, _, _ in readable) and pinned > max(patched)
+    if (open_ends and patched and not any(bounded for _, bounded, _, _ in readable) and pinned > max(patched)
             and not starts_after(max(patched))):
         return False
     return True
 
 
-def judge(advisory, pinned, packages, least=3):
+def judge(advisory, pinned, packages, least=3, open_ends=True):
     """(affected / None, the fixes named) for one advisory."""
     rows = advisory.get("vulnerabilities") or []
     named = [r for r in rows if str((r.get("package") or {}).get("name") or "").strip() in packages]
     rows = named or rows
     if not rows:
         return None, ""
-    verdicts = [affects(r, pinned, least) for r in rows]
+    verdicts = [affects(r, pinned, least, open_ends) for r in rows]
     fixes = []
     for r in rows:
         for v in re.findall(VERSION, str(r.get("patched_versions") or "")):
@@ -391,12 +397,14 @@ def check(name, entry, reviewed):
         if advisory.get("withdrawn_at"):
             continue
         verdict, fixes = judge(advisory, pinned, packages, least)
-        if verdict is False:
-            continue
         ident = str(advisory.get("ghsa_id"))
         ident = ident if ADVISORY_ID.fullmatch(ident) else "GHSA-unreadable"
         severity = advisory.get("severity")
         severity = severity if severity in ("critical", "high", "medium", "low") else "unrated"
+        if verdict is False:
+            if judge(advisory, pinned, packages, least, open_ends=False)[0] is not False:
+                by_open_end.append((name, ident, severity))
+            continue
         url = "https://github.com/%s/security/advisories/%s" % (entry["repository"], ident)
         review = reviewed.get(ident)
         if review and holds(review, advisory, pinned):
@@ -420,6 +428,19 @@ def check(name, entry, reviewed):
                      % (name, version, len(published), entry["repository"]))
 
 
+def open_end_line():
+    """What only the open-range reading clears, in one line."""
+    line = "cleared by the open-range rule alone: %d" % len(by_open_end)
+    if not by_open_end:
+        return line
+    serious = sum(1 for _, _, severity in by_open_end if severity in SERIOUS or severity == "unrated")
+    named = {}
+    for name, ident, _ in by_open_end:
+        named.setdefault(name, []).append(ident)
+    return "%s (%d critical or high): %s" % (line, serious, "; ".join(
+        "%s %s" % (name, " ".join(sorted(idents))) for name, idents in named.items()))
+
+
 def report():
     for line in security:
         print("::error::SECURITY %s" % line)
@@ -429,6 +450,8 @@ def report():
         print("::warning::%s" % line)
     for line in notes:
         print("ok  %s" % line)
+    opened = open_end_line()
+    print(("::notice::" if by_open_end else "") + opened)
     total = "%d in a critical or high advisory, %d not checked" % (len(security), len(not_checked))
     print(total)
     summary = os.environ.get("GITHUB_STEP_SUMMARY")
@@ -436,14 +459,15 @@ def report():
         with open(summary, "a", encoding="utf-8") as f:
             f.write("## Security advisories\n\n%s\n\n" % total)
             for title, lines in (("Affected", security), ("Not checked", not_checked),
-                                 ("Medium and low", warnings), ("Clear", notes)):
+                                 ("Medium and low", warnings), ("Clear", notes),
+                                 ("Cleared by the open-range reading", [opened] if by_open_end else [])):
                 if lines:
                     f.write("### %s\n\n%s\n\n" % (title, "\n".join("- " + l for l in lines)))
     return 1 if security or not_checked else 0
 
 
 def reset():
-    for found in (security, not_checked, warnings, notes):
+    for found in (security, not_checked, warnings, notes, by_open_end):
         del found[:]
 
 
@@ -658,6 +682,17 @@ def selftest():
                         ("an empty expect", watch(expect=[])),
                         ("an unknown key", watch(severity="low"))):
         run(name, both, entry=entry, want=1, carries=("::error::argo-cd:",), tries=0)
+    older = recorded("GHSA-2222-3333-8888", [row(ARGO + "/v3", ">= 2.0.0", "3.4.19")])
+    run("an open range ended at the fix is named", {first: [([GIT_DIRECTORY, older], None)]}, lacks=("SECURITY",),
+        carries=("::notice::cleared by the open-range rule alone: 1 (1 critical or high): argo-cd GHSA-2222-3333-8888",))
+    run("a medium one is named and not counted as serious",
+        {first: [([GIT_DIRECTORY, dict(older, severity="medium")], None)]},
+        carries=("open-range rule alone: 1 (0 critical or high)",))
+    run("a bounded range is not that rule's", {first: [([GIT_DIRECTORY], None)]},
+        carries=("open-range rule alone: 0",), lacks=("::notice::",))
+    same = recorded("GHSA-2222-3333-9999", [row(ARGO + "/v3", ">= 1.0.0", "3.6.3")])
+    run("a fix on the pin's own line is not that rule's", {first: [([GIT_DIRECTORY, same], None)]},
+        carries=("open-range rule alone: 0",), lacks=("GHSA-2222-3333-9999",))
     loud = recorded("GHSA-2222-3333-7777", [row(ARGO + "/v3", "x\n::add-mask::y")])
     run("an advisory cannot write a workflow command", {first: [([GIT_DIRECTORY, loud], None)]}, want=1,
         lacks=("\n::add-mask", "::add-mask"))

@@ -77,5 +77,8 @@ mutate "a fix clears a range that starts after it" \
 mutate "a word for later versions is dropped" 'if lower_word and (uppers or exact):' 'if False:'
 mutate "a word for earlier versions is dropped" 'if upper_word and (lowers or exact):' 'if False:'
 mutate "two numbers are a release anywhere" 'least = 2 if entry.get("two_part_releases") else 3' 'least = 2'
+mutate "what an open range clears is not named" 'by_open_end.append((name, ident, severity))' 'pass'
+mutate "every clearing is called the open range's" \
+  'if judge(advisory, pinned, packages, least, open_ends=False)[0] is not False:' 'if True:'
 
 exit "$fail"
