@@ -2,10 +2,11 @@ name: Power loss, proved on a runner
 
 # The drill of docs/power-loss.md, end to end on a GitHub runner that has
 # /dev/kvm: the wall shown shut and shown open, the drill installed the way its
-# owner installs it and started through its own user service. The three controls
+# owner installs it and started through its own user service. The four controls
 # go first and each has to be flagged; only then are eight templates on
-# different bases drilled. By hand, or when the drill itself changes. There is
-# no schedule: the fleet is drilled on the owner's machine.
+# different bases drilled, and two of them again with the power cut while rows
+# are being written. By hand, or when the drill itself changes. There is no
+# schedule: the fleet is drilled on the owner's machine.
 
 on:
   pull_request:
@@ -36,6 +37,7 @@ jobs:
           - {kind: control-norestart, template: wordpress}
           - {kind: control-lost, template: wordpress}
           - {kind: control-sqlite, template: vaultwarden}
+          - {kind: control-fsync, template: gitea}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -170,13 +172,22 @@ jobs:
               assert rec["control_ok"] is True and rec["came_up"] is True and rec["data"] == "lost"
               assert rec["database"] == "sqlite" and rec["integrity"] == "ok"
               assert rec["markers"]["db_settled"] is False and rec["markers"]["file_settled"] is True
+          elif rec["kind"] == "control-fsync":
+              assert rec["control_ok"] is True and rec["data"] == "lost"
+              assert rec["writing"]["lost"] > 0 and rec["markers"]["db_settled"] is True, rec
+          elif rec["kind"] == "writing":
+              # how many rows the database kept is its answer; that it was written into at the cut and counted is ours
+              assert rec["database"] == "server" and rec["writing"]["acked"] >= 20, rec
+              assert rec["writing"]["present"] is not None and rec["last_ack_to_cut_seconds"] <= 5, rec
           else:
               # what a template does is its answer, not the check's: the record has to hold one
               assert rec["came_up"] in (True, False) and rec["data"] in ("intact", "lost", "unknown")
               # and the database has to have been looked at, a server's or the application's own file
               if rec["template"] in ("homebox", "vaultwarden", "forgejo", "uptime-kuma", "homeassistant"):
                   assert rec["database"] == "sqlite" and rec["integrity"] in ("ok", "damaged", "absent"), rec
-                  assert rec["markers"]["db_settled"] is not None and rec["markers"]["db_last"] is not None
+                  # a damaged file may not let itself be asked for a row: that is an answer too
+                  if rec["integrity"] != "damaged":
+                      assert rec["markers"]["db_settled"] is not None and rec["markers"]["db_last"] is not None
               else:
                   assert rec["database"] == "server", rec
           PY
@@ -216,7 +227,7 @@ jobs:
           retention-days: 14
 
   templates:
-    name: One template in a guest (${{ matrix.template }})
+    name: One unit in a guest (${{ matrix.kind }}, ${{ matrix.template }})
     needs: controls
     strategy:
       fail-fast: false
@@ -234,6 +245,9 @@ jobs:
           - {kind: template, template: forgejo}
           - {kind: template, template: uptime-kuma}
           - {kind: template, template: homeassistant}
+          # and the cut while rows are being written, into each engine family
+          - {kind: writing, template: wordpress}
+          - {kind: writing, template: gitea}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:

@@ -429,10 +429,13 @@ def functions(tree, to):
     return to
 
 
+def drill_env(stack, mark=""):
+    return {**os.environ, **stack["env"], "DR_OUT": STATE + "/dr-out", "PL_MARK": mark}
+
+
 def drill(stack, snippet, mark=""):
-    env = {**os.environ, **stack["env"], "DR_OUT": STATE + "/dr-out", "PL_MARK": mark}
     return run(["bash", "-c", 'source "%s"\nMARK="$PL_MARK"\n%s' % (stack["functions"], snippet)], 180,
-               cwd=stack["tree"], env=env)
+               cwd=stack["tree"], env=drill_env(stack, mark))
 
 
 def rows(stack, marks):
@@ -564,6 +567,80 @@ fi''', marks["last"])
         raise Failed("the last markers could not be written: " + " | ".join(out.strip().splitlines()[-6:]))
 
 
+# --- writing while the power is cut ------------------------------------------
+# The units that write, and the engines the drill writes into.
+WRITES = ("writing", "control-fsync")
+ENGINES = ("postgres", "mariadb", "mysql")
+# The client's container and the names it needs are looked up once: looked up
+# for every row, that would be most of the time between two commits. The names
+# start with pl_: the drill's sql has its own local db and user, and bash shows
+# a function those of its caller.
+WRITER = r'''pl_db="$(val "$DB_NAME_ENV")"; pl_user="$(val "${DB_USER_ENV:-=}")"; pl_client="$(cid "$BACKUPS_SVC")"
+val() { case "$1" in "$DB_NAME_ENV") printf '%s' "$pl_db" ;; *) printf '%s' "$pl_user" ;; esac; }
+bk() { docker exec "$pl_client" sh -c "$1"; }
+n=0
+while :; do
+  n=$((n + 1))
+  sql "INSERT INTO pl_seq VALUES ($n);" >/dev/null
+  echo "ack $n"
+done'''
+
+
+def statement(stack, text, what):
+    code, out = drill(stack, 'sql "%s"' % text)
+    if code:
+        raise Failed("%s: %s" % (what, " | ".join(out.strip().splitlines()[-4:])))
+    return out
+
+
+def sequence_table(stack):
+    statement(stack, "CREATE TABLE IF NOT EXISTS pl_seq (n bigint PRIMARY KEY); DELETE FROM pl_seq;",
+              "the table the writer fills could not be made")
+
+
+def fsync_off(stack):
+    """The control: a PostgreSQL told not to flush what it commits."""
+    for text in ("ALTER SYSTEM SET fsync = off;", "SELECT pg_reload_conf();"):
+        statement(stack, text, "the control could not turn fsync off")
+    for _ in range(10):
+        if "off" in statement(stack, "SHOW fsync;", "the control could not read fsync").split():
+            return
+        time.sleep(1)
+    raise Failed("the control's database still flushes what it commits")
+
+
+def write_rows(stack):
+    """One committed row after another. A number is told to the host only after
+    the database's client has come back from its commit. It ends when the power
+    is cut, or with the first statement that fails."""
+    command = ["bash", "-c", 'source "%s"\n%s' % (stack["functions"], WRITER)]
+    with subprocess.Popen(command, cwd=stack["tree"], env=drill_env(stack), stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, text=True, errors="replace") as writer:
+        for line in writer.stdout:
+            said = re.fullmatch(r"ack (\d+)\n", line)
+            if said:
+                emit("ack", n=int(said.group(1)))
+            else:
+                emit("log", service="writer", line=scrub(line.rstrip(), stack["env"])[-300:])
+
+
+def present_rows(stack, upto):
+    """How many of the rows 1 to `upto` the database holds after the cut, or
+    None when it cannot be asked."""
+    answered = 0
+    for _ in range(12):
+        code, out = drill(stack, 'sql "SELECT CONCAT(\'pl=\', count(*)) FROM pl_seq WHERE n <= %d;"' % upto)
+        said = re.search(r"\bpl=(\d+)\b", out)
+        if code == 0 and said:
+            return int(said.group(1))
+        # the database answers and the count does not: the table is gone
+        answered = answered + 1 if drill(stack, 'sql "SELECT 1;"')[0] == 0 else 0
+        if answered >= 3:
+            return 0
+        time.sleep(5)
+    return None
+
+
 # --- the two lives -----------------------------------------------------------
 def compose(files, project):
     return ["docker", "compose", *[x for f in files for x in ("-f", f)], "-p", project]
@@ -669,6 +746,11 @@ def arm(here):
         if not writer:
             raise Failed("the control that loses a row needs a template whose application is asked for one")
         write(STATE + "/tamper.json", json.dumps({"database": db_file, "delete": writer.delete, "mark": marks["settled"]}))
+    if kind in WRITES:
+        engine = env.get("DB_ENGINE") or ""
+        if engine not in ENGINES or (kind == "control-fsync" and engine != "postgres"):
+            raise Failed("the drill does not write into %s" % (engine or "a template that names no database engine"))
+        sequence_table(stack)  # before the settle: the table itself has to be on disk
 
     emit("step", step="let the disk settle")
     time.sleep(conf["settle"])
@@ -694,8 +776,12 @@ def arm(here):
         writer.write(marks["last"])
     if database or files_marked:
         mark_last(stack, marks)
+    if kind == "control-fsync":
+        fsync_off(stack)  # after the markers: only the writer's rows are exposed
     written = uptime()
     emit("armed", since_last_write=round(uptime() - written, 2), **facts)
+    if kind in WRITES:
+        write_rows(stack)
     time.sleep(1800)
 
 
@@ -746,10 +832,14 @@ def after():
         if seen["detail"]:
             emit("log", service="sqlite", line=scrub(seen["detail"], hide)[-300:])
 
+    writing = None
+    if armed.get("acked"):  # the last number the host was told before the cut
+        writing = {"present": present_rows(stack, int(armed["acked"]))}
+
     answered = probe(conf["probes"], conf["ports"][1])
     reason = "" if healthy and (answers or not stack["url"]) else "not back after %d s" % found["waited"]
-    emit("report", healthy=healthy, http=answers, markers=markers, files=files, integrity=integrity, failed=failed,
-         reason=reason, answered=answered)
+    emit("report", healthy=healthy, http=answers, markers=markers, files=files, integrity=integrity, writing=writing,
+         failed=failed, reason=reason, answered=answered)
     emit("done")
 
 

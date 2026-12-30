@@ -88,9 +88,33 @@ them. The last file is recorded and not judged: an application that never calls
 `fsync` may lose a file written a moment earlier, and that is how filesystems
 work.
 
-## Three controls, first
+## The cut while writing
 
-No template is drilled until all three have been flagged by the same version of
+A `template` unit asks about rows committed before a quiet cut. A `writing` unit
+cuts the power while rows are still arriving. The queue offers these after the
+`template` units, for the templates whose server database a unit has read, on
+PostgreSQL, MariaDB or MySQL. A `template` unit that has to wait for time or for
+pulls does not hold them back.
+
+The guest makes a table for numbered rows and lets the disk settle. Then one
+writer inserts a row, waits for the database to answer the commit, tells the
+host the number and inserts the next, through the `sql` function of the
+template's own drill. After 20 seconds the host kills QEMU with the writer still
+writing. After the cut every number up to the last one the host was told has to
+be there.
+
+- `writing.acked` is that last number, `writing.present` how many of the rows up
+  to it are there, `writing.lost` the difference. Any lost row is lost data.
+- A unit counts when at least 20 commits were acknowledged and the last came in
+  no more than 5 seconds before the cut (`last_ack_to_cut_seconds`). Otherwise
+  it is `not_measured`.
+- It is one writer, one commit at a time, each through a new client. It says
+  nothing about a database under load.
+- MongoDB, MSSQL and SQLite files are not written into.
+
+## Four controls, first
+
+No template is drilled until all four have been flagged by the same version of
 the drill. A change to the drill makes them due again.
 
 | Control | What is planted | What the drill has to say |
@@ -98,6 +122,7 @@ the drill. A change to the drill makes them due again.
 | `control-norestart` | every service gets `restart: "no"` | the stack did not come up |
 | `control-lost` | the settled marker file is removed from the disk before Docker starts for the second time | data lost, the file `absent` |
 | `control-sqlite` | the application's settled row is deleted from its SQLite file, at the same moment | data lost in a database that passes its check |
+| `control-fsync` | PostgreSQL is told `fsync = off` before the writer starts | acknowledged rows are missing |
 
 A control that is not flagged, or that three tries could not measure, stops the
 queue.
@@ -114,7 +139,9 @@ memory: its page cache, its unwritten journal, every process in mid-sentence.
 What the guest had already handed to its disk survives, flushed or not, because
 the host's kernel keeps it. A real power cut can also lose what a drive with a
 volatile write cache had acknowledged, or reorder it. This drill cannot show
-that, and a stack that passes here is not proved against it.
+that, and a stack that passes here is not proved against it. The same holds for
+the cut while writing: a row the database flushed is safe here, whatever a real
+drive would have done with it.
 
 Also:
 
@@ -231,6 +258,9 @@ one of its three tries.
  "last_write_to_cut_seconds": 0.0, "qemu_cache": "writeback",
  "wall": {"probes": 7, "stopped_first_boot": 7, "stopped_second_boot": 7, "reached_this_machine": 0}}
 ```
+
+A `writing` record also holds `writing`, `writing_seconds` and
+`last_ack_to_cut_seconds`.
 
 A record made before the drill looked at the SQLite files has no `level`. Such
 records stay as they are and are counted by what they hold; for the five

@@ -28,6 +28,10 @@ check or a job, a patch fixes one.
   A third control deletes that row and has to be flagged. A record says which
   marker file is absent, empty or different, and `summary` counts "database
   checked" apart from "file only".
+- **The power-loss drill cuts the power while rows are being written.** For a
+  template on PostgreSQL, MariaDB or MySQL a writer commits numbered rows and
+  tells the host each number the database acknowledged; after the cut every one
+  has to be there. A fourth control turns `fsync` off and has to be flagged.
 - **A security advisory check a repository can opt into.**
   `templates/check-advisories.py` reads the advisories each pinned project
   publishes at its own repository and fails when one names the pinned version at
