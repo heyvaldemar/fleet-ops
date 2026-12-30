@@ -172,7 +172,8 @@ def rec(kind, result="measured", template="wordpress", release="v1.0.0", **more)
     return dict({"kind": kind, "result": result, "template": template, "release": release, "harness": H}, **more)
 
 
-flagged = [rec("control-norestart", control_ok=True), rec("control-lost", control_ok=True), rec("control-sqlite", control_ok=True)]
+flagged = [rec("control-norestart", control_ok=True), rec("control-lost", control_ok=True), rec("control-sqlite", control_ok=True),
+           rec("control-fsync", control_ok=True)]
 two = [("wordpress", 45), ("gitea", 30)]
 
 
@@ -183,7 +184,25 @@ def pick(recs, pulls=lambda t, r: 0, left=60):
 check("the first control goes first", pick([])[1], "control-norestart")
 check("then the second", pick(flagged[:1])[1], "control-lost")
 check("then the third, with a template that has a SQLite file", pick(flagged[:2])[1:3], ("control-sqlite", "vaultwarden"))
-check("templates only after all three", pick(flagged)[:3], ("unit", "template", "wordpress"))
+check("then the fourth, with a template on PostgreSQL", pick(flagged[:3])[1:3], ("control-fsync", "gitea"))
+check("templates only after all four", pick(flagged)[:3], ("unit", "template", "wordpress"))
+both = flagged + [rec("template", database="server"), rec("template", template="gitea", markers={"db_settled": True})]
+check("after every template, the cut while writing, in the queue's order",
+      (pick(both)[1:3], pick(both + [rec("writing")])[1:3]), (("writing", "wordpress"), ("writing", "gitea")))
+check("and then nothing", pick(both + [rec("writing"), rec("writing", template="gitea")]), ("empty",))
+check("a new release is written into only once a unit has read its database",
+      pl.pick(two, both, H, lambda t: "v2.0.0", lambda t, r: 0, 60)[1], "template")
+check("a template whose database no unit has read is not written into",
+      pick(flagged + [rec("template", markers={"db_settled": None}), rec("template", template="gitea", markers={})]), ("empty",))
+check("an application's own file is not a server's database",
+      pl.served([rec("template", template="homebox", markers={"db_settled": True})], "homebox"), False)
+for name, text, want in (("named", 'jobs:\n  before:\n    env:\n      DB_ENGINE: "postgres"\n', "postgres"),
+                         ("bare", "      DB_ENGINE: mariadb\n", "mariadb"), ("empty", '      DB_ENGINE: ""  # none\n', ""),
+                         ("absent", "      DB_HOST: x\n", "")):
+    put("engine-%s/.github/workflows/dr-drill.yml" % name, text)
+    check("the engine a release's drill names: " + name, pl.engine(os.path.join(tmp, "engine-" + name)), want)
+check("a release with no drill workflow names none", pl.engine(os.path.join(tmp, "nowhere")), "")
+check("host and guest write into the same, in the same kinds", (pl.ENGINES, pl.WRITES), (guest.ENGINES, guest.WRITES))
 kuma = dict(rec("template", template="vaultwarden"), level=pl.LEVEL)
 check("a unit of a SQLite template made before its database was looked at is made again",
       (pl.template_done([rec("template", template="vaultwarden")], "vaultwarden", "v1.0.0"),
@@ -464,6 +483,70 @@ for name, order, removed in (
     check("tamper: " + name, real_read(play.STATE + "/tampered.json"), {"removed": removed})
 check("tamper left nothing behind", [os.path.exists(os.path.join(tmp, p)) for p in ("gone.db", "m/take")], [False, False])
 
+# The writer itself, in bash, with a client that takes four rows and then fails:
+# a number is told only for a statement that came back.
+pen = load("guest")
+pen.STATE = os.path.join(tmp, "writer")
+os.makedirs(pen.STATE)
+told = []
+pen.emit = lambda event, **facts: told.append((event, facts))
+funcs = put("writer/funcs.sh", "set -Eeuo pipefail\nBACKUPS_SVC=backups\ncid() { echo c1; }\nval() { echo \"of-$1\"; }\n"
+            # as the templates have it: db and user are its own locals, filled by val
+            'sql() { local db user; db="$(val "$DB_NAME_ENV")"; user="$(val "${DB_USER_ENV:-=}")"\n'
+            '  [ "$db $user" = "of-N of-=" ] || { echo "asked as $db $user"; return 3; }\n'
+            '  echo "$1" >> "$DR_OUT.sql"; [ "$(wc -l < "$DR_OUT.sql")" -lt 5 ]; }\n')
+pen.write_rows({"functions": funcs, "tree": tmp, "env": {"DB_NAME_ENV": "N"}})
+check("the writer tells each committed number and no other", told, [("ack", {"n": n}) for n in (1, 2, 3, 4)])
+with open(pen.STATE + "/dr-out.sql", encoding="utf-8") as f:
+    check("one row at a time, numbered", f.read().splitlines(),
+          ["INSERT INTO pl_seq VALUES (%d);" % n for n in (1, 2, 3, 4, 5)])
+
+for name, answers, want in (("counted", lambda text: (0, "pl=7\n"), 7),
+                            ("table gone", lambda text: (1, "") if "count" in text else (0, "1\n"), 0),
+                            ("silent", lambda text: (1, "could not connect\n"), None)):
+    pen.drill = lambda stack, text, mark="", answers=answers: answers(text)
+    check("the rows after the cut: " + name, pen.present_rows({}, 9), want)
+for said_of, stops in (("off\n", False), ("on\n", True)):
+    pen.drill = lambda stack, text, mark="", said_of=said_of: (0, said_of)
+    try:
+        pen.fsync_off({})
+        check("the control's fsync reads " + said_of.strip(), False, stops)
+    except pen.Failed:
+        check("the control's fsync reads " + said_of.strip(), True, stops)
+
+# Both boots of a unit that writes: the table before the settle, fsync off only
+# once the markers are in, the writer only after the host was told it may cut.
+ENV2 = dict(ENV, DB_ENGINE="postgres")
+CONF2 = dict(CONF, kind="control-fsync", template="gitea")
+put("unit/harness/env.json", json.dumps(CONF2))
+del done_[:], said[:]
+play.read_json, play.os = real_read, os
+play.workflow = lambda tree: (ENV2, [])
+play.run_steps = lambda tree, env, steps: env
+play.sequence_table = lambda stack: done_.append("table")
+play.fsync_off = lambda stack: done_.append("fsync off")
+play.write_rows = lambda stack: done_.append("write after " + said[-1][0])
+play.arm(os.path.join(tmp, "unit", "harness"))
+check("the order of a unit that writes", done_, ["table", "file last", "fsync off", "write after armed"])
+armed = dict(dict(said)["armed"], acked=50)
+play.read_json = lambda path: ({"armed": armed, "tamper": False} if path == "/run/pl/order.json"
+                               else CONF2 if path == "/run/pl/harness/env.json" else real_read(path))
+play.os, play.rows, play.present_rows = NoRun(), lambda stack, marks: (True, True), lambda stack, upto: upto - 3
+del said[:]
+play.after()
+found = pl.verdict("control-fsync", armed, {"booted": (5.0, {}), "report": (9.0, dict(said)["report"])})
+check("the second boot counts up to what was acknowledged", (found["control_ok"], found["data"], found["writing"]),
+      (True, "lost", {"acked": 50, "present": 47, "lost": 3}))
+for kind, engine in (("writing", ""), ("control-fsync", "mariadb")):
+    put("unit/harness/env.json", json.dumps(dict(CONF, kind=kind, template="gitea")))
+    play.read_json, play.os = real_read, os
+    play.workflow = lambda tree, engine=engine: (dict(ENV, DB_ENGINE=engine), [])
+    try:
+        play.arm(os.path.join(tmp, "unit", "harness"))
+        check("arm refuses %s on %r" % (kind, engine), "ran", "stopped")
+    except play.Failed as e:
+        check("arm refuses %s on %r" % (kind, engine), "does not write into" in str(e), True)
+
 # --- the image cache ------------------------------------------------------------
 made = pl.registry_config("/s")
 check("one listener, on the namespace's loopback, and one place it asks",
@@ -657,6 +740,67 @@ check("one such try leaves a control due", pl.control_state([dict(rec, kind="con
 rec = unit((armed, ["a"]), (quiet_docker, ["a"]), ring=True)
 check("silence after a dropped boot job is the drill's fault, not Docker's",
       (rec["result"], "docker_silent" in rec, "ordering cycle" in rec["reason"]), ("not_measured", False, True))
+
+
+# a unit that cuts the power while the guest's writer is writing
+class Writing(Guestless):
+    said, up = [], True
+
+    def alive(self):
+        return self.up
+
+    def trouble(self):
+        return ""
+
+    def power_cut(self):
+        self.up = False
+
+    def end(self, seconds=30):
+        self.up = False
+        Guestless.end(self, seconds)
+
+    def events(self):
+        told, Writing.said = Writing.said, []
+        return told
+
+
+put("drilled/.github/workflows/dr-drill.yml", '      DB_ENGINE: "postgres"\n')
+pl.Guest, writing_for = Writing, pl.WRITING_SECONDS
+pl.WRITING_SECONDS = 0.2
+
+
+def written(kind, numbers, present):
+    lives[:] = [({"armed": (1.0, {"baseline": {}, "marks": {}, "db": True})}, ["a"]),
+                ({"report": (2.0, {"healthy": True, "writing": {"present": present}, "markers": {"db_settled": True,
+                                                                                              "db_last": True}})}, ["a"])]
+    Writing.said = [(1.0, {"event": "ack", "n": n}) for n in numbers]
+    broken.clear()
+    shutil.rmtree(os.path.join(pl.STATE, "logs"), ignore_errors=True)
+    return pl.one_unit(kind, "x", "v1.0.0", 35)
+
+
+rec = written("writing", range(1, 101), 100)
+check("every acknowledged row there", (rec["result"], rec["data"], rec["writing"], "last_ack_to_cut_seconds" in rec),
+      ("measured", "intact", {"acked": 100, "present": 100, "lost": 0}, True))
+rec = written("writing", range(1, 101), 90)
+check("an acknowledged row missing is lost data", (rec["data"], rec["writing"]["lost"]), ("lost", 10))
+check("more rows than were acknowledged is not an answer", written("writing", range(1, 101), 101)["data"], "unknown")
+check("the control is flagged by the rows it lost", [written("control-fsync", range(1, 101), n).get("control_ok") for n in (90, 100)],
+      [True, False])
+rec = written("control-fsync", range(1, 101), None)
+check("a control whose rows cannot be counted measured nothing", (rec["result"], "control_ok" in rec), ("not_measured", False))
+rec = written("writing", list(range(1, 5)) + [True, 10 ** 9], 4)
+check("a writer that hardly wrote says nothing of the database",
+      (rec["result"], "4 commits acknowledged" in rec["reason"]), ("not_measured", True))
+stall, pl.STALL_SECONDS = pl.STALL_SECONDS, -1
+check("nor does one that had stopped before the cut", written("writing", range(1, 101), 100)["result"], "not_measured")
+pl.STALL_SECONDS = stall
+put("drilled/.github/workflows/dr-drill.yml", '      DB_ENGINE: ""\n')
+rec = written("writing", range(1, 101), 100)
+check("a template with no engine is not written into, and not tried again", (rec["result"], rec.get("final")), ("not_measured", True))
+pl.WRITING_SECONDS = writing_for
+told = pl.totals([("x", 35)], [dict(kind="writing", template="x", result="measured", writing={"present": 9, "lost": 1})])
+check("the summary names what lost acknowledged rows", "cut while writing: 1 template(s), acknowledged rows missing in: x" in told, True)
 pl.Guest, pl.Ear, pl.follow, pl.probes, pl.make_input, pl.pulls_of, pl.source, pl.say, subprocess.run = real
 
 # --- the guest ---------------------------------------------------------------

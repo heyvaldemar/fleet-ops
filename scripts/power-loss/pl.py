@@ -53,11 +53,21 @@ CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 
 OWNER = "heyvaldemar"
 SUFFIX = "-traefik-letsencrypt-docker-compose"
-CONTROLS = ("control-norestart", "control-lost", "control-sqlite")
-KINDS = ("template",) + CONTROLS
+CONTROLS = ("control-norestart", "control-lost", "control-sqlite", "control-fsync")
+# The units that cut the power while rows are being written (guest.py).
+WRITES = ("writing", "control-fsync")
+KINDS = ("template", "writing") + CONTROLS
+# The engines the drill writes into.
+ENGINES = ("postgres", "mariadb", "mysql")
+# How long the writer writes before the cut: under the 30 s the guest's kernel
+# holds a dirty page, so what was not flushed is still in its memory.
+WRITING_SECONDS = 20
+# A unit that writes counts when this many commits were acknowledged and the
+# last of them was no older than this at the cut.
+MIN_ACKS, STALL_SECONDS = 20, 5
 CONTROL_TEMPLATE = "wordpress"
 # the control of a SQLite file needs an application that writes into one
-CONTROL_TEMPLATES = {"control-sqlite": "vaultwarden"}
+CONTROL_TEMPLATES = {"control-sqlite": "vaultwarden", "control-fsync": "gitea"}
 # The templates whose application the drill asks for a row of its own (apps.py).
 SQLITE = ("forgejo", "homeassistant", "homebox", "uptime-kuma", "vaultwarden")
 # What a record was asked. 2: those templates' own database, not a file alone.
@@ -189,10 +199,10 @@ def control_state(recs, kind, made_with):
     return "unmeasured" if tried >= TRIES else "due"
 
 
-def template_done(recs, template, release):
+def template_done(recs, template, release, kind="template"):
     tried = 0
     for r in recs:
-        if r.get("kind") != "template" or r.get("template") != template or r.get("release") != release:
+        if r.get("kind") != kind or r.get("template") != template or r.get("release") != release:
             continue
         if template in SQLITE and r.get("level", 1) < LEVEL:
             continue  # made before the drill looked at this template's database
@@ -202,6 +212,14 @@ def template_done(recs, template, release):
             return True
         tried += 0 if r.get("rate_limited") else 1
     return tried >= TRIES
+
+
+def served(recs, template):
+    """Whether a unit has read a server's database of this template: there is
+    something to write into."""
+    return template not in SQLITE and any(
+        r.get("kind") == "template" and r.get("template") == template and r.get("result") == "measured"
+        and (r.get("database") == "server" or (r.get("markers") or {}).get("db_settled") is not None) for r in recs)
 
 
 def budget_left(pulls, now, budget):
@@ -278,21 +296,23 @@ def pick(rows, recs, made_with, release_of, new_pulls, left, in_time=lambda minu
                 return ("wait", "the pull budget of this six hours is used up")
             return ("unit", kind, template, release, limit)
     over = late = 0
-    for template, limit in rows:
+    # every template first; then, where it has a server's database, the cut while writing
+    units_left = [("template", t, m) for t, m in rows] + [("writing", t, m) for t, m in rows if served(recs, t)]
+    for kind, template, limit in units_left:
         release = release_of(template)
-        if release is None or template_done(recs, template, release):
+        if release is None or template_done(recs, template, release, kind):
             continue
-        if not in_time(expected(recs, cut, "template", template, limit)):
+        if not in_time(expected(recs, cut, kind, template, limit)):
             late += 1
             continue
         if new_pulls(template, release) > left:
             over += 1
             continue
-        return ("unit", "template", template, release, limit)
+        return ("unit", kind, template, release, limit)
     if late:
-        return ("wait", "%d template(s) would not be over before the benchmark asks at :%02d" % (late, BENCH_ASKS_AT))
+        return ("wait", "%d unit(s) would not be over before the benchmark asks at :%02d" % (late, BENCH_ASKS_AT))
     if over:
-        return ("wait", "%d template(s) wait for the pull budget of the next six hours" % over)
+        return ("wait", "%d unit(s) wait for the pull budget of the next six hours" % over)
     return ("empty",)
 
 
@@ -399,6 +419,16 @@ def pulls_of(tree):
 
 def drilled(tree):
     return os.path.isfile(os.path.join(tree, "tests", "dr-drill.sh"))
+
+
+def engine(tree):
+    """The database engine the release's drill workflow names, or ""."""
+    try:
+        with open(os.path.join(tree, ".github", "workflows", "dr-drill.yml"), encoding="utf-8") as f:
+            said = re.search(r"^\s*DB_ENGINE:[ \t]*[\"']?([a-z]*)", f.read(), re.M)
+    except OSError:
+        return ""
+    return said.group(1) if said else ""
 
 
 def cost(template, release):
@@ -853,6 +883,17 @@ def verdict(kind, armed, seen):
         data = "unknown"
     else:
         data = "intact"
+    writing = None
+    if kind in WRITES:
+        told = report.get("writing") if isinstance(report.get("writing"), dict) else {}
+        acked, present = armed.get("acked", 0), told.get("present")
+        if type(present) is not int or not 0 <= present <= acked:
+            present = None
+        writing = {"acked": acked, "present": present, "lost": None if present is None else acked - present}
+        if writing["lost"]:
+            data = "lost"
+        elif present is None and data == "intact":
+            data = "unknown"
     said = report.get("files") if isinstance(report.get("files"), dict) else {}
     files = {k: v for k, v in said.items() if k in ("settled", "synced", "last")
              and v in ("held", "absent", "empty", "other", "unreadable")}
@@ -866,6 +907,8 @@ def verdict(kind, armed, seen):
     if not report:
         out["reason"] = "the machine did not come back far enough to report"
         out["data"] = "unknown" if owed else "not_checked"
+    if writing:
+        out["writing"] = writing
     removed = bool(seen.get("tampered", (0, {}))[1].get("removed"))
     if kind == "control-norestart":
         out["control_ok"] = bool(report) and not came_up and bool(failed)
@@ -876,6 +919,12 @@ def verdict(kind, armed, seen):
         # the row is missed in a sound database whose file beside it is held
         out["control_ok"] = (came_up and data == "lost" and removed and integrity == "ok"
                              and markers["db_settled"] is False and markers["file_settled"] is True)
+    elif kind == "control-fsync":
+        # rows acknowledged with fsync off are the ones that have to be missed
+        if writing["present"] is None:
+            out.update(result="not_measured", reason="the writer's rows could not be counted after the cut")
+        else:
+            out["control_ok"] = writing["lost"] > 0
     if any(isinstance(f, dict) and f.get("service") == "docker" and f.get("state") == "not answering" for f in failed):
         # Nobody could ask what came back. That is not the template failing and
         # not a lost row; totals() counts it on its own.
@@ -922,6 +971,26 @@ def follow(guest, deadline, until, logs_out=None, on=None):
             seen[trouble] = (time.monotonic() - guest.started, {})
             return seen
         time.sleep(0.2)
+
+
+def acks(guest, top=0, at=None):
+    """(the highest number the guest's writer was told is committed, when it got
+    here), with what the guest has said since."""
+    for _, doc in guest.events():
+        n = doc.get("n")
+        if doc["event"] == "ack" and type(n) is int and top < n <= 10 ** 7:
+            top, at = n, time.monotonic()
+    return top, at
+
+
+def let_write(guest, seconds, deadline):
+    """Read the writer's numbers while it writes."""
+    top, at = 0, None
+    until = min(time.monotonic() + seconds, deadline)
+    while time.monotonic() < until and guest.alive() and not guest.trouble():
+        top, at = acks(guest, top, at)
+        time.sleep(0.05)
+    return top, at
 
 
 def registry_config(store):
@@ -973,8 +1042,13 @@ def one_unit(kind, template, release, minutes, window=None):
 
     try:
         tree = source(template, release)
-        if kind == "template" and not drilled(tree):
+        if kind in ("template", "writing") and not drilled(tree):
             return dict(base, result="not_measured", final=True, reason=NO_DRILL)
+        if kind == "writing" and engine(tree) not in ENGINES:
+            return dict(base, result="not_measured", final=True,
+                        reason="the drill does not write into %s" % (engine(tree) or "a template that names no engine"))
+        if kind in WRITES:
+            base["writing_seconds"] = WRITING_SECONDS
         new = pulls_of(tree)
         token = secrets.token_hex(8)
         ear = Ear()
@@ -1008,10 +1082,14 @@ def one_unit(kind, template, release, minutes, window=None):
         if not armed and window_ended(seen):
             base["cut"] = True
         cut = False
+        top, last, quiet = 0, None, None
         if armed:
+            if kind in WRITES:
+                top, last = let_write(first, WRITING_SECONDS, deadline)
             try:
                 first.power_cut()
                 cut = True
+                quiet = None if last is None else time.monotonic() - last
             except (OSError, ValueError):
                 pass  # the machine is off already: the wall is still judged
             base["ready_seconds"] = round(seen["armed"][0], 1)
@@ -1036,6 +1114,14 @@ def one_unit(kind, template, release, minutes, window=None):
                         rate_limited=bool(failed.get("rate_limited")))
         if not cut:
             return dict(base, result="not_measured", reason="the machine was off before the power could be cut")
+        if kind in WRITES:
+            top, _ = acks(first, top)  # what was on its way here when the power went
+            if top < MIN_ACKS or quiet is None or quiet > STALL_SECONDS:
+                return dict(base, result="not_measured",
+                            reason="the writer was not writing at the cut: %d commits acknowledged, the last %s" %
+                                   (top, "never seen" if quiet is None else "%.1f s before" % quiet))
+            armed = dict(armed, acked=top)
+            base["last_ack_to_cut_seconds"] = round(quiet, 2)
         if cache_on():
             write_json(os.path.join(STATE, "cached.json"), sorted(cached() | set(new)))
 
@@ -1255,10 +1341,13 @@ def summary():
         word = r["result"] if r["result"] != "measured" else "came up" if r.get("came_up") else "did not"
         if r.get("kind") in CONTROLS and r["result"] == "measured":
             word = "flagged" if r.get("control_ok") else "NOT FLAGGED"
+        wrote = r.get("writing") or {}
+        missing = "" if wrote.get("present") is None else "%d of %d acknowledged rows missing" % (wrote["lost"], wrote["acked"])
         print(line % (
             r.get("unit"), r.get("kind"), r.get("template"), r.get("release"), word,
             r.get("seconds_to_healthy") or "-", r.get("seconds_to_http") or "-", r.get("data") or "-",
-            checked(r) if r["result"] == "measured" else "-", failed or r.get("reason", "")))
+            checked(r) if r["result"] == "measured" else "-",
+            " ".join(part for part in (missing, failed or r.get("reason", "")) if part)))
     print("\n".join(totals(queue(os.environ.get("PL_QUEUE")), records())))
     why = wall_stop(records(), harness())
     if why:
@@ -1291,6 +1380,14 @@ def totals(rows, recs):
         out += ["not measured: %d" % len(not_measured)] + not_measured
     if untried:
         out.append("not tried yet: %d" % len(untried))
+    wrote = [r for r in recs if r.get("kind") == "writing" and r.get("result") == "measured"]
+    if wrote:
+        lost = sorted({r["template"] for r in wrote if (r.get("writing") or {}).get("lost")})
+        uncounted = sorted({r["template"] for r in wrote if (r.get("writing") or {}).get("present") is None})
+        out.append("cut while writing: %d template(s), acknowledged rows missing in: %s"
+                   % (len({r["template"] for r in wrote}), ", ".join(lost) or "none"))
+        if uncounted:
+            out.append("  rows could not be counted: %s" % ", ".join(uncounted))
     silent = [r for r in recs if r.get("docker_silent")]
     if silent:
         out += ["Docker did not answer after the cut: %d unit(s)" % len(silent)]

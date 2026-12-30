@@ -103,7 +103,7 @@ real_records, real_one_unit, real_expected = pl.records, pl.one_unit, getattr(pl
 # Up to the last part, every unit is one nothing is known of: it needs its whole limit.
 pl.expected = lambda recs, cut, kind, template, limit: limit
 pl.time, pl.one_unit, pl.release_of, pl.cost, pl.say = clock, one_unit, lambda t: "v1.0.0", lambda t, r: 0, lambda text: None
-put("queue.tsv", "wordpress\t35\ngitea\t35\nnextcloud\t50\nghost\t35\n")
+put("queue.tsv", "wordpress\t35\nnextcloud\t50\ngitea\t35\nghost\t35\n")
 put("bench/local/linux/night.py", "import sys\nprint(open(sys.argv[2]).read().strip())\n")
 theirs = put("bench/local/linux/queue.tsv", "empty\n")
 
@@ -121,8 +121,8 @@ check("the benchmark's lock is held during every unit", during, [False, False, F
 check("and is free between any two", clock.pauses, [True, True, True])
 check("and after the run", free(), True)
 check("near the hour nothing starts", turn(40), (0, []))
-check("a unit of 50 minutes is passed over once it cannot end in time", turn(13, 1), (0, [("wordpress", 73), ("gitea", 82)]))
-check("and starts when the hour is young", turn(7, 2), (0, [("nextcloud", 127), ("ghost", 136)]))
+check("a unit of 50 minutes is passed over once it cannot end in time", turn(13, 1), (0, [("control-fsync", 73), ("wordpress", 82)]))
+check("and starts when the hour is young", turn(7, 2), (0, [("nextcloud", 127), ("gitea", 136), ("ghost", 145)]))
 
 pl.records = lambda directory=None: []  # everything is to be done again
 turn_one = one_unit
@@ -191,7 +191,7 @@ del os.environ["PL_ONLY"]
 (record,) = os.listdir(kept)
 os.rename(os.path.join(kept, record), os.path.join(kept, record[:-len(".json")] + ".looked-at"))
 code, units = turn(7, 10)
-check("looked at and renamed, the queue goes on", (code, len(units)), (0, 7))
+check("looked at and renamed, the queue goes on", (code, len(units)), (0, 8))
 
 # --- what a unit is let in on ------------------------------------------------
 # The benchmark is installed again, and units have records behind them.
