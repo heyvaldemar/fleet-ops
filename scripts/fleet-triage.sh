@@ -948,11 +948,26 @@ sweep_prepared_branches() {
         else
           note "$repo: \`$br\` prepares $bver against a main already on $mver and could not be deleted — needs a human"
         fi
+      elif [ -n "$mver" ] && [[ "$bver" == "$mver".* ]]; then
+        # MAIN'S FLOATING TAG ALREADY COVERS IT. main pins `3.8@sha256`, the
+        # branch prepares `3.8.0`, and sort -V puts 3.8.0 after 3.8, so the
+        # branch read as newer: on 2026-12-30, 51 of the 87 lines waiting for a
+        # person were `bump/3.8.0` branches. gitea's, looked at, was fifteen
+        # commits behind with older digests, so merging it would have gone
+        # backwards. A case of its own, apart from the one above: the branch is
+        # counted and left where it is. Deleting it is the owner's decision.
+        KEPT=$((KEPT+1))
       else
         note "$repo: \`$br\` is still ahead of main with no pull request open — open it or delete it: https://github.com/$OWNER/$repo/compare/main...$br?expand=1 — needs a human"
       fi
     fi
   done < <(gh api "repos/$OWNER/$repo/branches?per_page=100" --jq '.[].name' 2>/dev/null | { grep '^bump/' || true; })
+}
+
+# The finished branches the sweep left in place, as one line and not one each:
+# nothing about them waits on a person.
+report_kept() {
+  if [ "$KEPT" -gt 0 ]; then note "$KEPT finished branches kept: main's floating tag already covers their version"; fi
 }
 
 # Commit what changed, push, and let that repository's own CI judge it:
@@ -1543,6 +1558,90 @@ rerun_verdict() {
   echo other
 }
 
+# GITHUB'S RUNNER CAN HOLD PORT 443 ITSELF. On some hosted runners GitHub's own
+# outbound-proxy listens on 127.0.0.2:443, and `docker compose up` then fails
+# before one of our containers starts (actions/runner-images#15496). Twelve
+# failed attempts from 2026-12-24 to 2026-12-30, in four Azure regions, and one
+# rerun is not enough: three of six reruns on 12-29 landed on it again, while
+# attempt 3 was green for authelia, gitea and seafile. So this one cause is
+# retried up to attempt 4. Every other failure keeps its single retry.
+PORT_443_LINE='failed to bind host port 0.0.0.0:443/tcp: address already in use'
+PORT_443_CAUSE="GitHub's runner holds port 443 (runner-images#15496)"
+PORT_443_ATTEMPTS=4
+
+rerun_red_run() {   # rerun_red_run <repo>: the rerun pass for one repository's latest run on main
+  local repo="$1" wf run_json concl status attempt rid failed_jobs logf verdict
+  wf="$(workflow_for "$repo")"
+  run_json="$(runs_on_main "$repo" "$wf" 20 databaseId,conclusion,status,attempt 2>/dev/null || true)"
+  if [ -z "$run_json" ]; then return 0; fi
+  concl="$(jq -r '.[0].conclusion // empty' <<<"$run_json")"
+  status="$(jq -r '.[0].status // empty' <<<"$run_json")"
+  attempt="$(jq -r '.[0].attempt // 1' <<<"$run_json")"
+  rid="$(jq -r '.[0].databaseId // empty' <<<"$run_json")"
+  if [ "$status" != "completed" ] || [ "$concl" != "failure" ]; then return 0; fi
+  # THE LOG IS READ BEFORE THE ATTEMPTS ARE COUNTED, because port 443 has a
+  # count of its own. One file, overwritten per repository, gone with WORKDIR.
+  logf="$WORKDIR/rerun.log"
+  gh run view "$rid" --repo "$OWNER/$repo" --log > "$logf" 2>/dev/null || true
+  if grep -qF -- "$PORT_443_LINE" "$logf"; then
+    if [ "$attempt" -ge "$PORT_443_ATTEMPTS" ]; then
+      note "$repo: run $rid failed on attempt $attempt — $PORT_443_CAUSE, needs a human"
+    elif [ "$DRY_RUN" = "true" ]; then
+      note "$repo: would rerun run $rid — $PORT_443_CAUSE, rerun $attempt"
+    elif gh run rerun "$rid" --repo "$OWNER/$repo" --failed >/dev/null 2>&1; then
+      note "$repo: reran run $rid — $PORT_443_CAUSE, rerun $attempt"
+      RERUns=$((RERUns+1))
+    else
+      note "$repo: run $rid could not be rerun — $PORT_443_CAUSE, needs a human"
+    fi
+    return 0
+  fi
+  if [ "$attempt" -gt 1 ]; then
+    note "$repo: run $rid failed on attempt $attempt — already retried, needs a human"
+    return 0
+  fi
+  # Only the deploy job failed? Then it smells like a flake.
+  failed_jobs="$(gh run view "$rid" --repo "$OWNER/$repo" --json jobs \
+      --jq '[.jobs[] | select(.conclusion=="failure") | .name] | join(",")')"
+  case "$failed_jobs" in
+    "docker compose up"*|"Build the image"*)
+      if [ "$DRY_RUN" = "true" ]; then
+        note "$repo: would rerun failed deploy job of run $rid ($failed_jobs)"
+      else
+        gh run rerun "$rid" --repo "$OWNER/$repo" --failed
+        note "$repo: reran failed deploy job of run $rid ($failed_jobs)"
+        RERUns=$((RERUns+1))
+      fi
+      ;;
+    *)
+      # THE REGISTRY IS READ BEFORE THE JOB NAMES. A scan-only failure used to
+      # fall through to "needs a human"; immich arrived that way on 2026-09-18
+      # with ghcr.io answering TOOMANYREQUESTS, and the log has been read for
+      # that since. On 2026-09-25 the same registry refused the three scans AND
+      # the deploy's pulls in one run, the deploy job's name matched first, and
+      # the verdict was "not a deploy flake, needs a human" without the log
+      # ever being opened. Now the log decides first, whatever failed.
+      verdict="$(rerun_verdict "$failed_jobs" "$logf")"
+      case "$verdict" in
+        registry)
+          if [ "$DRY_RUN" = "true" ]; then
+            note "$repo: would rerun run $rid — the registry refused it ($failed_jobs), not the repository"
+          elif gh run rerun "$rid" --repo "$OWNER/$repo" --failed >/dev/null 2>&1; then
+            note "$repo: reran run $rid — the registry refused it ($failed_jobs), not the repository"
+            RERUns=$((RERUns+1))
+          else
+            note "$repo: run $rid failed in [$failed_jobs] and could not be rerun — needs a human"
+          fi
+          ;;
+        freshness) note "$repo: run $rid failed in [$failed_jobs] — freshness, handled below" ;;
+        scan) note "$repo: run $rid failed in [$failed_jobs] — the scan itself failed rather than the registry, needs a human" ;;
+        *) note "$repo: run $rid failed in [$failed_jobs] — not a deploy flake, needs a human" ;;
+      esac
+      ;;
+  esac
+  return 0
+}
+
 # THE FRESHNESS ALARM MOVES TO ITS OWN WORKFLOW.
 #
 # The badge a visitor sees is the Deployment Verification workflow's, and that
@@ -1980,62 +2079,7 @@ settle_pending
 
 section "Reruns"
 RERUns=0
-for repo in "${REPOS[@]}"; do
-  wf="$(workflow_for "$repo")"
-  run_json="$(runs_on_main "$repo" "$wf" 20 databaseId,conclusion,status,attempt 2>/dev/null || true)"
-  if [ -z "$run_json" ]; then continue; fi
-  concl="$(jq -r '.[0].conclusion // empty' <<<"$run_json")"
-  status="$(jq -r '.[0].status // empty' <<<"$run_json")"
-  attempt="$(jq -r '.[0].attempt // 1' <<<"$run_json")"
-  rid="$(jq -r '.[0].databaseId // empty' <<<"$run_json")"
-  if [ "$status" != "completed" ] || [ "$concl" != "failure" ]; then continue; fi
-  if [ "$attempt" -gt 1 ]; then
-    note "$repo: run $rid failed on attempt $attempt — already retried, needs a human"
-    continue
-  fi
-  # Only the deploy job failed? Then it smells like a flake.
-  failed_jobs="$(gh run view "$rid" --repo "$OWNER/$repo" --json jobs \
-      --jq '[.jobs[] | select(.conclusion=="failure") | .name] | join(",")')"
-  case "$failed_jobs" in
-    "docker compose up"*|"Build the image"*)
-      if [ "$DRY_RUN" = "true" ]; then
-        note "$repo: would rerun failed deploy job of run $rid ($failed_jobs)"
-      else
-        gh run rerun "$rid" --repo "$OWNER/$repo" --failed
-        note "$repo: reran failed deploy job of run $rid ($failed_jobs)"
-        RERUns=$((RERUns+1))
-      fi
-      ;;
-    *)
-      # THE REGISTRY IS READ BEFORE THE JOB NAMES. A scan-only failure used to
-      # fall through to "needs a human"; immich arrived that way on 2026-09-18
-      # with ghcr.io answering TOOMANYREQUESTS, and the log has been read for
-      # that since. On 2026-09-25 the same registry refused the three scans AND
-      # the deploy's pulls in one run, the deploy job's name matched first, and
-      # the verdict was "not a deploy flake, needs a human" without the log
-      # ever being opened. Now the log decides first, whatever failed.
-      logf="$(mktemp)"
-      gh run view "$rid" --repo "$OWNER/$repo" --log > "$logf" 2>/dev/null || true
-      verdict="$(rerun_verdict "$failed_jobs" "$logf")"
-      rm -f "$logf"
-      case "$verdict" in
-        registry)
-          if [ "$DRY_RUN" = "true" ]; then
-            note "$repo: would rerun run $rid — the registry refused it ($failed_jobs), not the repository"
-          elif gh run rerun "$rid" --repo "$OWNER/$repo" --failed >/dev/null 2>&1; then
-            note "$repo: reran run $rid — the registry refused it ($failed_jobs), not the repository"
-            RERUns=$((RERUns+1))
-          else
-            note "$repo: run $rid failed in [$failed_jobs] and could not be rerun — needs a human"
-          fi
-          ;;
-        freshness) note "$repo: run $rid failed in [$failed_jobs] — freshness, handled below" ;;
-        scan) note "$repo: run $rid failed in [$failed_jobs] — the scan itself failed rather than the registry, needs a human" ;;
-        *) note "$repo: run $rid failed in [$failed_jobs] — not a deploy flake, needs a human" ;;
-      esac
-      ;;
-  esac
-done
+for repo in "${REPOS[@]}"; do rerun_red_run "$repo"; done
 # Scorecard, separately: it runs in every repository and fails when GitHub's
 # GraphQL API fails, which says nothing about the repository and reaches the
 # maintainer as an email anyway. Rerun ONLY when the log carries GitHub's own
@@ -2095,6 +2139,7 @@ NOT_REACHED=()
 PREPARED_THIS_RUN=()
 LINE_DONE=()
 SWEPT=0
+KEPT=0
 for repo in "${REPOS[@]}"; do
   # Each refresh below pushes and then waits for that repository's whole CI,
   # so the queue is measured in tens of minutes, not seconds. Stop while there
@@ -2344,6 +2389,7 @@ if [ "$LINE_SEEN" -eq 0 ]; then echo "- no pin is behind its own line" >> "$REPO
 section "Prepared branches"
 for repo in "${REPOS[@]}"; do sweep_prepared_branches "$repo"; done
 if [ "$SWEPT" -eq 0 ]; then echo "- nothing to sweep" >> "$REPORT"; fi
+report_kept
 if [ "${#NOT_REACHED[@]}" -gt 0 ]; then
   section "Not reached — the run ran out of time"
   note "${#NOT_REACHED[@]} repositories were not looked at: ${NOT_REACHED[*]}"
