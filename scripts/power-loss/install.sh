@@ -82,7 +82,7 @@ if same_unit fleet-power-loss.service && same_unit fleet-power-loss.timer; then 
 else echo "  2. write fleet-power-loss.service and fleet-power-loss.timer to $UNITS"; fi
 echo "  3. enable the user timer: it looks every ten minutes and drills one template after another"
 echo "     while the machine is on mains power, no other guest runs and the benchmark's queue is empty,"
-echo "     and starts no unit that could still be running when the benchmark next asks at :05"
+echo "     and is out of the way when the benchmark asks at :05: a unit still running at :02 is stopped"
 echo "  records and logs go to $STATE and nothing is sent anywhere"
 
 if [ -n "$missing" ]; then

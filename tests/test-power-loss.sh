@@ -167,6 +167,19 @@ check("a template whose release cannot be read is passed by", pl.pick(two, flagg
 now = time.time()
 check("the budget forgets after six hours", pl.budget_left([{"at": now - 7 * 3600, "count": 50}, {"at": now - 60, "count": 7}], now, 60), 53)
 
+# --- what a unit is expected to take -----------------------------------------
+def took(template, minutes, kind="template", result="measured"):
+    return {"kind": kind, "template": template, "result": result, "minutes": minutes}
+
+
+past = [took("a", 4), took("a", 5), took("b", 9), took("a", 40, result="not_measured"), took("a", 30, kind="control-lost")]
+for name, args, want in (("its own longest measured unit, and half as much again", ({}, "template", "a", 35), 8),
+                         ("with none of its own, twice the longest of any template", ({}, "template", "c", 35), 18),
+                         ("never more than its limit", ({}, "template", "c", 15), 15),
+                         ("nothing of that kind measured: the limit", ({}, "control-norestart", "wordpress", 35), 35),
+                         ("stopped by the window since: the limit", ({"template a": {}}, "template", "a", 35), 35)):
+    check(name, pl.expected(past, *args), want)
+
 # --- releases and images -----------------------------------------------------
 refs = "a1 refs/tags/v1.9.9\nb2 refs/tags/v1.10.0\nc3 refs/tags/v2.0.0-rc1\nd4 refs/tags/nightly\n"
 check("the newest release by number", pl.newest(refs), "v1.10.0")

@@ -32,6 +32,7 @@ import hashlib
 import http.client
 import http.server
 import json
+import math
 import os
 import re
 import secrets
@@ -76,8 +77,12 @@ CACHE_LIMIT_GIB = 80
 # local/linux/asb-night.timer). It does not wait for a held lock, it skips the
 # hour, so no unit here is allowed to reach that minute.
 BENCH_ASKS_AT = 5
-# What a unit may still take after its limit: the guest goes, the logs are kept.
+# What a unit may still take after its time is up: the guest goes, the logs are kept.
 END_MARGIN = 3 * 60
+# What a unit is expected to take when this decides whether it is over before
+# that minute: the longest that was measured, with room. Of the same template's
+# units, or for a template with none yet, of any template's.
+OWN_ROOM, OTHERS_ROOM = 1.5, 2
 NO_DRILL = "no tests/dr-drill.sh in this release: nothing of the template's own writes the markers"
 NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,40}")
 TAG = re.compile(r"v(\d+)\.(\d+)\.(\d+)")
@@ -195,16 +200,48 @@ def bench_unit():
     return os.path.join(CONFIG, "systemd", "user", "asb-night.service")
 
 
+def until_ask(now):
+    """Seconds from `now` to the benchmark's next ask."""
+    return (BENCH_ASKS_AT * 60 - now) % 3600
+
+
 def fits(minutes, now=None):
-    """Whether a unit with this limit is over before the benchmark next asks.
-    A machine without the benchmark has nobody to keep the lock free for."""
+    """Whether a unit that takes this long is over before the benchmark next
+    asks. A machine without the benchmark has nobody to keep the lock free for."""
     if not os.path.isfile(bench_unit()):
         return True
     now = time.time() if now is None else now
-    return minutes * 60 + END_MARGIN <= (BENCH_ASKS_AT * 60 - now) % 3600
+    return minutes * 60 + END_MARGIN <= until_ask(now)
 
 
-def pick(rows, recs, made_with, release_of, new_pulls, left, in_time=lambda minutes: True):
+def window_end(limit, now):
+    """When, on time.monotonic's clock, a unit that was let in on less than its
+    limit has to be stopped for the benchmark's ask. None when its whole limit
+    is over in time: then nothing but the limit itself ends it."""
+    return None if fits(limit, now) else time.monotonic() + until_ask(now) - END_MARGIN
+
+
+def cut_path():
+    """The units the window stopped and that have not been measured since."""
+    return os.path.join(STATE, "cut.json")
+
+
+def expected(recs, cut, kind, template, limit):
+    """Minutes to keep before the benchmark's ask when a unit of this starts.
+    Never more than its limit, which is also what it needs when nothing of its
+    kind was measured, or when the window has stopped it since."""
+    if "%s %s" % (kind, template) in cut:
+        return limit
+    measured = [r for r in recs if r.get("kind") == kind and r.get("result") == "measured" and r.get("minutes")]
+    own = [r["minutes"] for r in measured if r.get("template") == template]
+    if own:
+        return min(limit, math.ceil(max(own) * OWN_ROOM))
+    if measured:
+        return min(limit, max(r["minutes"] for r in measured) * OTHERS_ROOM)
+    return limit
+
+
+def pick(rows, recs, made_with, release_of, new_pulls, left, in_time=lambda minutes: True, cut=()):
     """("unit", kind, template, release, minutes) | ("stop", why) |
     ("wait", why) | ("empty",)."""
     minutes = dict(rows)
@@ -222,7 +259,7 @@ def pick(rows, recs, made_with, release_of, new_pulls, left, in_time=lambda minu
             if release is None:
                 return ("wait", "the release of the controls' template cannot be read")
             limit = minutes.get(CONTROL_TEMPLATE, 45)
-            if not in_time(limit):
+            if not in_time(expected(recs, cut, kind, CONTROL_TEMPLATE, limit)):
                 return ("wait", "%s would not be over before the benchmark asks at :%02d" % (kind, BENCH_ASKS_AT))
             if new_pulls(CONTROL_TEMPLATE, release) > left:
                 return ("wait", "the pull budget of this six hours is used up")
@@ -232,7 +269,7 @@ def pick(rows, recs, made_with, release_of, new_pulls, left, in_time=lambda minu
         release = release_of(template)
         if release is None or template_done(recs, template, release):
             continue
-        if not in_time(limit):
+        if not in_time(expected(recs, cut, "template", template, limit)):
             late += 1
             continue
         if new_pulls(template, release) > left:
@@ -862,7 +899,7 @@ def registry_config(store):
             "http:\n  addr: 127.0.0.1:5000\nproxy:\n  remoteurl: https://registry-1.docker.io\n  ttl: 0s\n" % store)
 
 
-def one_unit(kind, template, release, minutes):
+def one_unit(kind, template, release, minutes, window=None):
     uid = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     directory = os.path.join(STATE, "guest")
     logs = os.path.join(STATE, "logs", uid)
@@ -876,6 +913,13 @@ def one_unit(kind, template, release, minutes):
     base["guest_size"] = {"cpus": cpus, "memory_gib": mem}
     began = time.monotonic()
     deadline = began + minutes * 60
+    if window is not None:
+        deadline = min(deadline, window)
+
+    def window_ended(seen):
+        # not the unit's own limit, and not the wait for a recovery
+        return window is not None and "deadline" in seen and time.monotonic() >= window
+
     ear = None
     guests = []
     def judge_wall(when, wanted, tried, tried_end, answered, reported):
@@ -929,6 +973,8 @@ def one_unit(kind, template, release, minutes):
         seen = follow(first, deadline, lambda d: d["event"] in ("armed", "failed"),
                       on=lambda d: say("  " + d["event"] + (": " + str(d.get("step"))[:80] if d.get("step") else "")))
         armed = seen.get("armed", (0, None))[1]
+        if not armed and window_ended(seen):
+            base["cut"] = True
         cut = False
         if armed:
             try:
@@ -972,6 +1018,8 @@ def one_unit(kind, template, release, minutes):
         with open(os.path.join(logs, "services.log"), "w", encoding="utf-8") as out:
             seen = follow(second, limit, lambda d: d["event"] == "done", logs_out=out,
                           on=lambda d: say("  " + d["event"]))
+        if "report" not in seen and window_ended(seen):
+            base["cut"] = True
         second.end(120)
         tried_end = stopped(os.path.join(logs, "wall.2.json"), "at_end")
         report = seen.get("report", (0, {}))[1]
@@ -1062,6 +1110,27 @@ def skipped(why):
     return 0
 
 
+def cut_short(kind, template, release, seconds):
+    """The window stopped the unit before it could say anything: no record, so
+    no try. It is let in again only when its whole limit fits, which the window
+    cannot stop, so no unit is stopped by it twice in a row."""
+    cuts = read_json(cut_path(), {})
+    cuts["%s %s" % (kind, template)] = {"release": release, "seconds": int(seconds), "at": utc()}
+    write_json(cut_path(), cuts)
+    note = ("cut: %s %s %s was stopped after %d s so that the benchmark finds its lock free at :%02d; no record is "
+            "kept, and it starts again when its whole limit fits" % (kind, template, release, seconds, BENCH_ASKS_AT))
+    say(note)
+    status(said=note, cut=note)
+    return 0
+
+
+def measured_again(kind, template):
+    """A measured unit says how long this takes: the estimate counts again."""
+    cuts = read_json(cut_path(), {})
+    if cuts.pop("%s %s" % (kind, template), None) is not None:
+        write_json(cut_path(), cuts)
+
+
 def run():
     mine = lock(own_lock())
     if mine is None:
@@ -1089,7 +1158,7 @@ def units():
             why = wall_stop(records(), made_with)
             choice = ("stop", why) if why else ("unit", kind, template, release_of(template), dict(rows).get(template, 45))
         else:
-            choice = pick(rows, records(), made_with, release_of, cost, left, fits)
+            choice = pick(rows, records(), made_with, release_of, cost, left, fits, read_json(cut_path(), {}))
         if choice[0] != "unit":
             word = "skipped: every release on the queue has its record" if choice[0] == "empty" else "%s: %s" % (choice[0], choice[1])
             say(word)
@@ -1101,14 +1170,25 @@ def units():
             return skipped("the benchmark is running")
         with theirs:
             # asked again under its lock: deciding took time
-            why = bench_busy() or ("" if fits(minutes) else "the unit would not be over before the benchmark asks")
+            need = expected(records(), read_json(cut_path(), {}), kind, template, minutes)
+            why = bench_busy()
+            now = time.time()
+            why = why or ("" if fits(need, now) else "the unit would not be over before the benchmark asks")
             if why:
                 return skipped(why)
             status(said="running", unit="%s %s %s" % (kind, template, release))
             started = time.monotonic()
-            rec = one_unit(kind, template, release, minutes)
-            keep(rec, started)
+            rec = one_unit(kind, template, release, minutes, window_end(minutes, now))
+            # A unit that did not show the wall standing keeps its record, whatever
+            # ended it: the record is what stops the queue.
+            stopped_for_them = rec.get("cut") and not rec.get("wall_open")
+            if not stopped_for_them:
+                keep(rec, started)
         prune()
+        if stopped_for_them:
+            return cut_short(kind, template, release, time.monotonic() - started)
+        if rec["result"] == "measured":
+            measured_again(kind, template)
         status(said="finished", last="%s %s %s: %s" % (kind, template, release, rec["result"]))
         if rec.get("wall_open"):
             why = "stop: " + wall_stop([rec], rec.get("harness"))

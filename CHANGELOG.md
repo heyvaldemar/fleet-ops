@@ -19,7 +19,8 @@ check or a job, a patch fixes one.
   flagged before any template is believed. The guest reaches the internet and
   nothing private. A release with no restore drill of its own is recorded as not
   measured. Where the agent-security-benchmark night runner is installed, its
-  queue comes first.
+  queue comes first: a unit starts on what units before it took, and is stopped
+  without a record if it would still be running when the runner asks.
 - **A security advisory check a repository can opt into.**
   `templates/check-advisories.py` reads the advisories each pinned project
   publishes at its own repository and fails when one names the pinned version at

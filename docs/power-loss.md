@@ -129,9 +129,21 @@ mains power and no other guest runs.
 
 Where agent-security-benchmark's night runner is installed, that runner comes
 first. The two share its lock and never run together; the drill holds it for one
-unit at a time, starts none while the runner's queue has an unfinished line, and
-starts none that could still be running at :05, the minute the runner asks. It
-skips the hour if it finds the lock held.
+unit at a time and starts none while the runner's queue has an unfinished line.
+The runner asks at :05 and skips the hour if it finds the lock held, so the drill
+keeps that minute free every hour, also after the runner had nothing to do: it
+may learn of new work only when it asks.
+
+A unit starts when the time it is expected to take, and three minutes to end it,
+are left before :05. That is half as much again as the longest measured unit of
+the same template, or, for a template with none yet, twice the longest of any:
+never more than the limit in `queue.tsv`, and the limit itself while nothing has
+been measured. A unit let in on less than its limit that is still running at :02
+is stopped. It leaves no record and uses none of its three tries; `status.json`
+and the journal say which it was, after how long and why, and its logs stay. It
+starts again only when its whole limit fits, so the window does not stop it
+twice in a row. One exception keeps its record: a unit that had not shown the
+wall standing stops the queue, whatever ended it.
 
 ```bash
 python3 -I ~/fleet-ops/scripts/power-loss/pl.py summary
