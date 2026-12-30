@@ -423,6 +423,124 @@ same "a log that could not be read does not make a rerun" "deploy" \
   "$(rerun_verdict 'docker compose up + smoke' /dev/null)"
 rm -f "$vlog" "$qlog"
 
+# The script turned errexit on when it was sourced. Each case below runs in a
+# subshell that turns it on again, as a real run has it, and a case that dies
+# there has to be a failed check here, not the end of the suite.
+set +e
+
+echo
+echo "== port 443 held by GitHub's runner is rerun, and named (runner-images#15496)"
+# 2026-12-24 to 12-30: twelve attempts failed before one of our containers
+# started, and the single retry often landed on the same thing again.
+P443='Error response from daemon: failed to bind host port 0.0.0.0:443/tcp: address already in use'
+C443="GitHub's runner holds port 443 (runner-images#15496)"
+UP='docker compose up + HTTPS smoke'
+: > "$WORK/unexpected"
+red() {   # red <attempt> <log line> <failed jobs> [dry run] [rerun accepted] -> OUT, RERAN
+  : > "$WORK/reruns"
+  (
+    set -euo pipefail
+    # Not named attempt or repo: the stand-ins are called from inside
+    # rerun_red_run and would read its locals (bash scopes dynamically).
+    RED_ATTEMPT="$1" RED_LOG="$2" RED_JOBS="$3" DRY_RUN="${4:-false}" RED_ACCEPT="${5:-yes}"
+    WORKDIR="$WORK"; RERUns=0; NOTES=()
+    workflow_for() { echo deployment-verification.yml; }
+    runs_on_main() { printf '[{"databaseId":7,"conclusion":"failure","status":"completed","attempt":%s}]' "$RED_ATTEMPT"; }
+    gh() {
+      case "$*" in
+        "run view 7 --repo owner/app --log") printf 'job\tstep\t%s\n' "$RED_LOG" ;;
+        "run view 7 --repo owner/app --json jobs"*) echo "$RED_JOBS" ;;
+        "run rerun 7 --repo owner/app --failed") echo "$*" >> "$WORK/reruns"; [ "$RED_ACCEPT" = yes ] ;;
+        *) echo "$*" >> "$WORK/unexpected"; return 1 ;;
+      esac
+    }
+    rerun_red_run app
+    for n in "${NOTES[@]+"${NOTES[@]}"}"; do echo "$n"; done
+    echo FINISHED
+  ) > "$WORK/red.out" 2>&1
+  OUT="$(cat "$WORK/red.out")"
+  RERAN="$(grep -c . "$WORK/reruns")"
+}
+red 1 "$P443" "$UP"
+same "port 443 on attempt 1: rerun" "1" "$RERAN"
+same "with the cause and rerun 1 named, and nobody asked" "app: reran run 7 — $C443, rerun 1"$'\n'"FINISHED" "$OUT"
+red 2 "$P443" "$UP"
+same "on attempt 2: rerun again, where one retry was the rule" "1" "$RERAN"
+red 3 "$P443" "$UP"
+same "on attempt 3: rerun again" "1" "$RERAN"
+same "named rerun 3" "app: reran run 7 — $C443, rerun 3"$'\n'"FINISHED" "$OUT"
+red 4 "$P443" "$UP"
+same "on attempt 4: no rerun" "0" "$RERAN"
+same "on attempt 4: a person, with the cause" "app: run 7 failed on attempt 4 — $C443, needs a human"$'\n'"FINISHED" "$OUT"
+red 2 "some other failure" "$UP"
+same "no port line on attempt 2: no second rerun" "0" "$RERAN"
+same "and it is a person's, as before" "app: run 7 failed on attempt 2 — already retried, needs a human"$'\n'"FINISHED" "$OUT"
+red 1 "some other failure" "$UP"
+same "no port line on attempt 1: the one retry stays" "1" "$RERAN"
+same "and it is not blamed on the runner" "app: reran failed deploy job of run 7 ($UP)"$'\n'"FINISHED" "$OUT"
+red 2 "Bind for 0.0.0.0:443 failed: port is already allocated" "$UP"
+same "another bind message is not this cause" "0" "$RERAN"
+red 1 "$P443" "Scan pinned upstream image with Trivy (app)"
+same "the log decides, whatever job is named as failed" "app: reran run 7 — $C443, rerun 1"$'\n'"FINISHED" "$OUT"
+red 2 "$P443" "$UP" true
+same "a dry run reruns nothing" "0" "$RERAN"
+same "and says what it would do" "app: would rerun run 7 — $C443, rerun 2"$'\n'"FINISHED" "$OUT"
+red 2 "$P443" "$UP" false no
+same "a rerun GitHub refuses goes to a person, with the cause" "app: run 7 could not be rerun — $C443, needs a human"$'\n'"FINISHED" "$OUT"
+same "GitHub is asked for nothing else" "" "$(cat "$WORK/unexpected")"
+# shellcheck disable=SC2016  # the script's own line, matched literally
+same "the run makes this pass over every repository" "1" \
+  "$(grep -c '^for repo in "\${REPOS\[@\]}"; do rerun_red_run "\$repo"; done$' "$ROOT/scripts/fleet-triage.sh")"
+
+echo
+echo "== a finished branch under main's floating tag is counted, not reported"
+# 2026-12-30: 51 of the 87 lines asking for a person were bump/3.8.0 branches
+# against a main that pins 3.8@sha256.
+# shellcheck disable=SC2016  # ${...} is compose interpolation, written literally
+kept_pin() { printf '  traefik: ${TRAEFIK_IMAGE_TAG:-traefik:${TRAEFIK_IMAGE_VERSION:-%s@%s}}' "$1" "$OLDDG_A"; }
+sweep_one() {   # sweep_one <version on main> <version the branch prepares> [dry run] -> OUT
+  : > "$WORK/deleted"
+  jq -n --arg p "@@ -1 +1 @@"$'\n'"-$(kept_pin 3.7)"$'\n'"+$(kept_pin "$2")" \
+    '{files: [{filename: "app.yml", patch: $p}]}' > "$WORK/compare.json"
+  (
+    set -euo pipefail
+    SW_MAIN="$1" SW_NEW="$2" DRY_RUN="${3:-false}"
+    SWEPT=0; KEPT=0; PREPARED_THIS_RUN=(); NOTES=()
+    gh() {
+      case "$*" in
+        "pr list"*) echo "" ;;
+        *"/branches?"*) echo "bump/$SW_NEW" ;;
+        *DELETE*) echo "$*" >> "$WORK/deleted" ;;
+        *"/compare/"*) cat "$WORK/compare.json" ;;
+        *"/contents/app.yml?ref=main"*) kept_pin "$SW_MAIN" ;;
+        *) return 1 ;;
+      esac
+    }
+    sweep_prepared_branches app
+    for n in "${NOTES[@]+"${NOTES[@]}"}"; do echo "$n"; done
+    echo "kept=$KEPT deleted=$(grep -c . "$WORK/deleted" || true)"
+  ) > "$WORK/sweep.out" 2>&1
+  OUT="$(cat "$WORK/sweep.out")"
+}
+sweep_one 3.8 3.8.0
+same "3.8 against 3.8.0: not reported, counted, and the branch still exists" "kept=1 deleted=0" "$OUT"
+sweep_one 3.8 3.8.0 true
+same "the same in a dry run" "kept=1 deleted=0" "$OUT"
+sweep_one 3.8 3.9.0
+case "$OUT" in *"bump/3.9.0"*"is still ahead of main"*"needs a human"*"kept=0 deleted=0") ok "3.8 against 3.9.0 is still reported" ;; *) no "3.8 against 3.9.0: $OUT" ;; esac
+sweep_one 3.8 3.80.0
+case "$OUT" in *"bump/3.80.0"*"is still ahead of main"*"needs a human"*"kept=0 deleted=0") ok "3.8 against 3.80.0 is still reported: the dot counts" ;; *) no "3.8 against 3.80.0: $OUT" ;; esac
+sweep_one 3.8.0 3.8.0
+case "$OUT" in *"deleted "*"bump/3.8.0"*"reached main by another route"*"kept=0 deleted=1") ok "main on the very version: the older case deletes it, as before" ;; *) no "3.8.0 against 3.8.0: $OUT" ;; esac
+kept_said() { ( NOTES=(); KEPT="$1"; report_kept; for n in "${NOTES[@]+"${NOTES[@]}"}"; do echo "$n"; done ); }
+same "the kept branches are one line in the report, however many" \
+  "3 finished branches kept: main's floating tag already covers their version" "$(kept_said 3)"
+same "none kept, nothing said" "" "$(kept_said 0)"
+same "and the run says it after the sweep" "1" \
+  "$(awk '/do sweep_prepared_branches "\$repo"; done$/{a=NR} /^report_kept$/{if (a && NR > a) {print 1; exit}}' "$ROOT/scripts/fleet-triage.sh")"
+
+set -e
+
 echo
 echo "== a freshness alarm is not a verdict on what was pushed"
 # On 2026-09-21 gaseous-server had a good digest refresh reverted. In the run
