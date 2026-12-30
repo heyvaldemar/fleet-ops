@@ -1303,6 +1303,23 @@ asked8 = []
 hb8.judge_scheduled([done(1, "success", 1)], now, lambda: asked8.append(1) or 24.0, 2.0)
 check("the period costs a request and is not asked about a green run", asked8, [])
 
+# GitHub can leave a run "queued" for good and refuse to cancel it. Once the
+# same schedule has run green since, nothing is waiting on that run.
+left = R(2, "schedule", "queued", None, 524)
+check("a queued run is left alone once a newer scheduled run finished green",
+      kinds([done(1, "success", 30), left], period=168.0), [])
+check("but not when the newer scheduled run ended red",
+      kinds([done(1, "failure", 30), left], failures=False), [("hung", 2)])
+check("nor when the newer scheduled run has not finished",
+      kinds([R(1, "schedule", "in_progress", None, 1), left]), [("hung", 2)])
+check("nor when the green scheduled run is the older one",
+      kinds([done(1, "success", 600), left], failures=False), [("hung", 2)])
+check("nor when the newer green run is a push", kinds([done(1, "success", 30, "push"), left]), [("hung", 2)])
+check("a run still in progress is stuck even with a newer green one",
+      kinds([done(1, "success", 2), R(2, "schedule", "in_progress", None, 30)]), [("hung", 2)])
+check("passing one over still names an older run that is stuck",
+      kinds([done(1, "success", 30), left, R(3, "schedule", "in_progress", None, 700)]), [("hung", 3)])
+
 print()
 print("=== asked again before it is said ===")
 wf8 = {"id": 1, "path": ".github/workflows/daily.yml"}
@@ -1471,6 +1488,13 @@ hb10.scheduled_workflows = lambda root: [("%s.yml" % n, 24.0, ["0 6 * * *"]) for
 own8, own_rows8 = hb10.failing_here("o/own", 2.0, now)
 check("a run of its own that has not ended in twenty hours is a finding", len(own8) == 1 and "hung.yml" in own8[0] and "stuck" in own8[0], True)
 check("one an hour old is not", any("fresh.yml" in f for f in own8), False)
+SC.clear()
+SC.update({"left": [done(74, "success", 30), R(75, "schedule", "queued", None, 524)],
+           "waits": [done(76, "cancelled", 30), R(77, "schedule", "queued", None, 524)]})
+own9, _ = hb10.failing_here("o/own", 2.0, now)
+check("its own queued run is left alone after a newer green one", any("left.yml" in f for f in own9), False)
+check("and is still named when the newer one did not finish green",
+      any("waits.yml" in f and "queued" in f for f in own9), True)
 
 print("passed: %d   failed: %d" % (passed, failed))
 sys.exit(1 if failed else 0)

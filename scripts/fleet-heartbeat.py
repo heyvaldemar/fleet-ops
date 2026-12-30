@@ -1167,6 +1167,20 @@ def hours_since(run, now):
     return (now - when(run)).total_seconds() / 3600
 
 
+def left_behind(run, scheduled):
+    """Whether `run` still reads "queued" although a newer one of `scheduled`,
+    the same workflow's scheduled runs, has finished green.
+
+    GitHub can leave a run listed as queued for good and refuse to cancel it
+    ("Cannot cancel a workflow run that is completed"). One from 2026-12-07 was
+    reported as stuck for 524 hours while the schedule had since run green, and
+    there was nothing for a person to do about it. Queued only: a run that is
+    in progress may still be holding a runner.
+    """
+    return run.get("status") == "queued" and any(
+        r.get("conclusion") == "success" and when(r) > when(run) for r in scheduled)
+
+
 def judge_scheduled(runs, now, period_of, tolerance, failures=True, stuck_hours=STUCK_HOURS):
     """What the SCHEDULED runs among `runs` say, as (kind, run, hours) tuples.
 
@@ -1174,7 +1188,8 @@ def judge_scheduled(runs, now, period_of, tolerance, failures=True, stuck_hours=
     here, because the order GitHub returns them in is not a contract (see
     newest_first).
 
-    "hung": the newest scheduled run still not finished after `stuck_hours`.
+    "hung": the newest scheduled run still not finished after `stuck_hours`,
+    passing over one that is left_behind().
     "failing": the newest scheduled run ended broken and nothing green is
     inside the workflow's own interval (hours is None when no green one was
     read at all). A flake with a recent green is not a finding, exactly as in
@@ -1184,7 +1199,7 @@ def judge_scheduled(runs, now, period_of, tolerance, failures=True, stuck_hours=
     sched = newest_first([r for r in runs if r.get("event") == "schedule"])
     out = []
     for r in sched:
-        if r.get("status") in STUCK_STATES and hours_since(r, now) > stuck_hours:
+        if r.get("status") in STUCK_STATES and hours_since(r, now) > stuck_hours and not left_behind(r, sched):
             out.append(("hung", r, hours_since(r, now)))
             break
     if failures and sched and sched[0].get("conclusion") in BROKEN:
@@ -1546,7 +1561,8 @@ def failing_here(repo, tolerance, now):
         # hours (see STUCK_HOURS); its conclusion is None, which is why the line
         # below would have called it ok for ever.
         for r in runs:
-            if r.get("status") in STUCK_STATES and hours_since(r, now) > STUCK_HOURS and confirm_stuck(repo, r):
+            if (r.get("status") in STUCK_STATES and hours_since(r, now) > STUCK_HOURS
+                    and not left_behind(r, runs) and confirm_stuck(repo, r)):
                 findings.append(hung_text(repo, name, r, hours_since(r, now)))
                 break
         if latest.get("conclusion") in (None, "success", "cancelled", "skipped"):
