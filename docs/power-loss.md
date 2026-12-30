@@ -172,8 +172,9 @@ is not a measurement, and it stops the queue: no other guest starts, at this
 start or any later one. `status.json` names the unit, and its logs are in
 `logs/<unit>`. Once you know why and it is put right, rename
 `records/<unit>.json` to `records/<unit>.looked-at` and the next start goes on.
-The stop belongs to the version of the drill that made the record: an updated
-one begins with its two controls, which try the wall again.
+The stop belongs to the version of the drill that made the record: one you
+updated by hand begins with its controls, which try the wall again. The drill
+does not bring its own checkout forward while the stop holds.
 
 The image cache is inside that wall, not beside it. It is a registry that runs in
 the guest's network namespace, listens on that namespace's loopback only, asks
@@ -272,23 +273,28 @@ checked. The checks are this repository's own, so they are no defence against
 somebody who can write `main`: that defence is the repository's rules and the
 maintainer's account.
 
-**What counts as green.** The commit moved to is the newest one on which a check
-was started. A commit on which none ran, such as the triage ledger's, is passed
-over. `verify.yml`, `codeql.yml` and `secret-scan.yml` have to have succeeded on
-that commit itself. A merge by Dependabot starts no push run, so there the
-`verify.yml` that `github-actions[bot]` dispatches is what counts. Every workflow
-started by a push between the checkout and that commit has to have ended well the
-newest time it ran. A success that a person dispatched counts for nothing, a
-failure does. Scheduled runs are not asked.
+**What counts as green.** The commit moved to is the newest one whose push
+started a check. `verify.yml`, `codeql.yml` and `secret-scan.yml` have to have
+succeeded on it, started by that push. Every other workflow started by a push
+between the checkout and that commit has to have ended well the newest time it
+ran. A commit pushed with a workflow's own token starts no check: the triage
+ledger's, and a merge by Dependabot. It is passed over and comes in under the
+next push that is green, whose `verify.yml` and `codeql.yml` read the whole tree.
+A dispatched success counts for nothing, a dispatched failure does. Scheduled
+runs are not asked.
 
 **What it never does.** It does not move backwards, to another branch, over
-changes of the checkout's own or to a commit whose checks it cannot read. It runs
-no git hook and uses no credential. It installs no package, writes no unit file
-and asks for no root: a commit that changes `install.sh`, the service or the
-timer waits until the owner runs the one line above. Files
-that a new `guest.lock` pins are downloaded and held to their sha256 before the
-checkout moves. A machine switched off between the move and the files being put
-in place finishes that at its next start, before any unit.
+changes of the checkout's own or to a commit whose checks it cannot read. It does
+not clear a stop: while a unit that did not show the wall standing waits for you,
+the checkout stays, since a new version of the drill would no longer count that
+unit's record. A control that was not flagged does not hold it, because the new
+version has to have all four flagged before it drills a template. It runs no git
+hook and uses no credential. It installs no package, writes no unit file and asks
+for no root: a commit that changes `install.sh`, the service or the timer waits
+until the owner runs the one line above. Files that a new `guest.lock` pins are
+downloaded and held to their sha256 before the checkout moves. A machine switched
+off between the move and the files being put in place finishes that at its next
+start, before any unit.
 
 **What it said.** The last attempt is the `update` line of `status.json`, and in
 the journal. A failed update leaves the drill running on the code it has.
@@ -304,7 +310,8 @@ the journal. A failed update leaves the drill running on the code it has.
 | `stays git ... failed` | a fetch or a move did not work, for example a file of yours is in the way |
 | `stays the checkout is more than 30 commits behind ...` | move it by hand |
 | `stays the checks cannot be read`, `... too far behind for the checks ...` | GitHub did not answer, or the runs do not reach back that far |
-| `stays no check has started on anything newer than SHA` | nothing newer has been checked yet |
+| `stays no push newer than SHA has started a check` | what is newer came from a workflow and waits for the next push |
+| `stays the drill has stopped until the owner has looked` | see [the wall](#the-wall): the record has to be looked at first |
 | `stays WORKFLOW has not run on SHA`, `has not ended`, `is failure` | that commit is not green; a rerun or a fix clears it |
 | `stays SHA changes FILE: the owner's hand is needed (install.sh)` | run the one line above |
 | `stays a pinned file is not in place: ...` | a download failed or was not the pinned one |

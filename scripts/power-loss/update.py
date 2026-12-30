@@ -12,17 +12,15 @@ here with that sha256. Anything else leaves the checkout as it was. One line:
     stays WHY           it did not, and this is why
     settled SHA         with --settle: the files of an earlier move are in place
 
-The commit it looks at is the newest one a check was started on: a push run, or
-a run of a required workflow that the workflow merging for Dependabot
-dispatched. A commit on which neither ran (the triage ledger, pushed with the
-workflow's own token) is never moved to by itself.
+The commit it looks at is the newest one whose push started a check. A commit
+pushed with a workflow's own token starts none (the triage ledger, a merge by
+Dependabot): it is passed over, and comes in under the next push that is green.
 
-Green: verify.yml, codeql.yml and secret-scan.yml succeeded on that commit
-itself (a merge by Dependabot starts no push run: there, the dispatched
-verify.yml), and every workflow started by a push anywhere between the checkout
-and that commit ended well the newest time it ran. A success a person
-dispatched counts for nothing, a failure does. A scheduled run is not a check of
-a commit and is not asked.
+Green: verify.yml, codeql.yml and secret-scan.yml, started by the push of that
+commit, succeeded on it, and every workflow started by a push anywhere between
+the checkout and that commit ended well the newest time it ran. A dispatched
+success counts for nothing, a dispatched failure does. A scheduled run is not a
+check of a commit and is not asked.
 
 Standard library only; git and curl, without a credential. Where a pinned file
 goes is install.sh's to know.
@@ -39,11 +37,8 @@ import time
 REPO = "heyvaldemar/fleet-ops"
 URL = "https://github.com/%s.git" % REPO
 RUNS = "https://api.github.com/repos/%s/actions/runs?branch=main&per_page=100&page=%%d" % REPO
-VERIFY = ".github/workflows/verify.yml"
 # The workflows with no path filter that check this repository's code on every push
-REQUIRED = (VERIFY, ".github/workflows/codeql.yml", ".github/workflows/secret-scan.yml")
-# dependabot-automerge.yml dispatches verify.yml as this actor. A person's dispatch is not evidence
-BOT = "github-actions[bot]"
+REQUIRED = (".github/workflows/verify.yml", ".github/workflows/codeql.yml", ".github/workflows/secret-scan.yml")
 WELL = ("success", "skipped", "neutral")
 PAGES = 3
 # How far behind the checkout may be and still be brought forward by itself
@@ -121,7 +116,7 @@ def runs(commits, since, clock):
         try:
             batch = json.loads(out)["workflow_runs"]
             got += [{"id": int(r["id"]), "head_sha": r["head_sha"], "path": r["path"], "event": r["event"],
-                     "status": r["status"], "conclusion": r["conclusion"], "actor": (r.get("actor") or {}).get("login")}
+                     "status": r["status"], "conclusion": r["conclusion"]}
                     for r in batch if r["head_sha"] in commits
                     and (r["event"] == "push" or r["event"] == "workflow_dispatch" and r["path"] in REQUIRED)]
             seen = any(calendar.timegm(time.strptime(r["created_at"], "%Y-%m-%dT%H:%M:%SZ")) < since for r in batch)
@@ -132,34 +127,31 @@ def runs(commits, since, clock):
     raise Stays("the checkout is too far behind for the checks of every commit to be read")
 
 
-def trusted(r):
-    """Whether a run's success is evidence: started by a push, or dispatched by the bot."""
-    return r["event"] == "push" or r["actor"] == BOT
-
-
 def well(r):
     """Whether a run ended well. A required workflow that was skipped has checked nothing."""
     return r["status"] == "completed" and r["conclusion"] in (("success",) if r["path"] in REQUIRED else WELL)
 
 
 def green(commits, at, found):
-    """commits newest first; commits[at] is the one that would be moved to."""
+    """commits newest first; commits[at] is the one that would be moved to. What
+    ran on a newer one is about code that does not come in."""
     order = {sha: i for i, sha in enumerate(commits)}
     new = commits[at]
+    found = [r for r in found if order[r["head_sha"]] >= at]
+    pushed = [r for r in found if r["event"] == "push"]
     newest = {}
-    for r in sorted(filter(trusted, found), key=lambda r: (order[r["head_sha"]], -r["id"])):
-        newest.setdefault((r["path"], r["event"]), r)
-    pushed = any(r["event"] == "push" and r["head_sha"] == new for r in found)
-    for path in REQUIRED if pushed else (VERIFY,):
-        r = newest.get((path, "push" if pushed else "workflow_dispatch"))
+    for r in sorted(pushed, key=lambda r: (order[r["head_sha"]], -r["id"])):
+        newest.setdefault(r["path"], r)
+    for path in REQUIRED:
+        r = newest.get(path)
         if r is None or r["head_sha"] != new:
             raise Stays("%s has not run on %s" % (os.path.basename(path), new[:7]))
-    # A run a person dispatched that did not end well holds too, until a success that
-    # counts, of the same workflow, is made after it on its commit or a later one
-    held = [r for r in found if not trusted(r) and not well(r) and not any(
-        t["path"] == r["path"] and trusted(t) and t["status"] == "completed" and t["conclusion"] == "success"
-        and t["id"] > r["id"] and order[t["head_sha"]] <= order[r["head_sha"]] for t in found)]
-    for r in sorted(newest.values(), key=lambda r: (r["path"], r["event"])) + held:
+    # A dispatched run that did not end well holds too, until a push of its commit or a
+    # later one starts the same workflow after it, and that succeeds
+    held = [r for r in found if r["event"] != "push" and not well(r) and not any(
+        t["path"] == r["path"] and well(t) and t["id"] > r["id"] and order[t["head_sha"]] <= order[r["head_sha"]]
+        for t in pushed)]
+    for r in sorted(newest.values(), key=lambda r: r["path"]) + held:
         name = os.path.basename(r["path"])
         if r["status"] != "completed":
             raise Stays("%s has not ended on %s" % (name, r["head_sha"][:7]))
@@ -192,9 +184,9 @@ def update(root, state, clock):
     # not the checkout's own date: main may have stood still for weeks under a pile of scheduled runs
     made = git(root, clock, "log", "--format=%ct", "%s..%s" % (old, tip))[1].split()
     found = runs(set(commits), min(map(int, made)), clock)
-    at = next((i for i, c in enumerate(commits) if any(r["head_sha"] == c and trusted(r) for r in found)), None)
+    at = next((i for i, c in enumerate(commits) if any(r["head_sha"] == c and r["event"] == "push" for r in found)), None)
     if at is None:
-        raise Stays("no check has started on anything newer than %s" % old[:7])
+        raise Stays("no push newer than %s has started a check" % old[:7])
     green(commits, at, found)
     new = commits[at]
     changed = git(root, clock, "diff", "--name-only", "--no-renames", "-z", old, new)[1].split("\0")

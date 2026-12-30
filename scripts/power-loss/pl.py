@@ -1294,6 +1294,11 @@ def bring_forward():
     stamp = os.path.join(STATE, "update.json")
     if not owed and (not auto_update() or 0 <= time.time() - read_json(stamp, {}).get("at", 0) < UPDATE_EVERY):
         return False
+    # Another version of the drill does not count the record that stopped this one:
+    # moving would clear a stop that is the owner's to clear
+    if not owed and wall_stop(records(), harness()):
+        status(update="stays the drill has stopped until the owner has looked")
+        return False
     if not fits(UPDATE_MINUTES):
         return owed
     theirs = lock(bench_lock())

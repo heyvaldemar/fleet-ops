@@ -247,14 +247,17 @@ def green():
             ("a required run that is not there", lambda s: pushed(s)[:2], "secret-scan.yml has not run"),
             ("another push workflow that failed", lambda s: pushed(s) + [ran(s, "scorecard", "failure")], "scorecard.yml is failure"),
             ("another push workflow still queued", lambda s: pushed(s) + [ran(s, "fleet-conformance", None, "queued")], "has not ended"),
-            ("nothing ran at all", lambda s: [], "no check has started on anything newer"),
-            ("only a success a person dispatched", lambda s: [sent(s, by="someone")], "no check has started"),
-            ("only a scheduled run", lambda s: [ran(s, "codeql", event="schedule")], "no check has started"),
-            ("only a pull request's run", lambda s: [ran(s, event="pull_request")], "no check has started"),
-            ("the bot's dispatch failed", lambda s: [sent(s, "failure")], "verify.yml is failure"),
-            ("a failure a person dispatched", lambda s: pushed(s) + [sent(s, "failure", by="someone")], "verify.yml is failure"),
-            ("a person's success does not clear a person's failure",
-             lambda s: pushed(s) + [sent(s, "failure", 20, "someone"), sent(s, "success", 30, "someone")], "verify.yml is failure"),
+            ("nothing ran at all", lambda s: [], "no push newer than"),
+            ("only a success a person dispatched", lambda s: [sent(s, by="someone")], "no push newer than"),
+            ("a merge by Dependabot: only the verify its workflow dispatched", lambda s: [sent(s)], "no push newer than"),
+            ("all three dispatched", lambda s: [sent(s, workflow=w) for w in ("verify", "codeql", "secret-scan")], "no push newer than"),
+            ("only a scheduled run", lambda s: [ran(s, "codeql", event="schedule")], "no push newer than"),
+            ("only a pull request's run", lambda s: [ran(s, event="pull_request")], "no push newer than"),
+            ("a dispatched failure", lambda s: pushed(s) + [sent(s, "failure", by="someone")], "verify.yml is failure"),
+            ("a dispatched run still going", lambda s: pushed(s) + [ran(s, "codeql", None, "in_progress", 20, "workflow_dispatch")],
+             "codeql.yml has not ended"),
+            ("a dispatched success does not clear a dispatched failure",
+             lambda s: pushed(s) + [sent(s, "failure", 20, "someone"), sent(s, "success", 30)], "verify.yml is failure"),
             ("a dispatched success does not hide a push that failed", lambda s: pushed(s, verify="failure") + [sent(s)], "verify.yml is failure"),
             ("the newest run of a workflow is the one that counts",
              lambda s: pushed(s) + [ran(s, "codeql", "failure", number=50)], "codeql.yml is failure"),
@@ -263,8 +266,22 @@ def green():
         one(runs, name, "stays " if want is None else want)
     one(lambda s: pushed(s) + [ran(s, "fleet-catalog", "skipped")], "a skipped workflow that is not required", "updated", True)
     one(lambda s: pushed(s) + [ran(s, "fleet-heartbeat", "failure", event="schedule")], "a scheduled failure", "updated", True)
-    one(lambda s: pushed(s) + [sent(s, "failure", 20, "someone"), sent(s, "success", 30)], "the bot's later success clears it", "updated", True)
-    one(lambda s: [sent(s)], "a merge by Dependabot: the dispatched verify alone", "updated", True)
+
+    def pushed_after(m):
+        second = commit("second")
+        third = commit("third")
+        return pushed(second) + [sent(second, "failure", 20, "someone")] + [dict(r, id=r["id"] + 100) for r in pushed(third)], third
+    case("a push after it that succeeds clears a dispatched failure", pushed_after, "updated")
+
+    def unchecked_below(m):
+        commit("second, whose push started nothing")
+        return [sent(commit("third, by the bot"))], None
+    case("a merge by Dependabot does not vouch for the unchecked commit under it", unchecked_below, "no push newer than", False)
+
+    def bot_above(m):
+        second = commit("second")
+        return pushed(second) + [sent(commit("third, by the bot"), "failure")], second
+    case("a merge by Dependabot that failed is not the commit that comes in", bot_above, "updated")
     m = Machine()
     commit("second")
     os.unlink(os.path.join(ANSWERS, "runs")) if os.path.exists(os.path.join(ANSWERS, "runs")) else None
@@ -547,6 +564,25 @@ def drill():
     check("both locks a unit holds are held meanwhile", free, [False, False])
     pl.updater = lambda *more: asked.append(more) or word[0]
 
+    # a unit that did not show its wall standing holds this version of the drill,
+    # and a move would make another version that does not count its record
+    later()
+    record = os.path.join(m.state, "records", "u1.json")
+    for kind, wall, tried in (("template", True, False), ("control-lost", True, False), ("control-lost", False, True)):
+        put(record, json.dumps({"unit": "u1", "kind": kind, "template": "t", "harness": pl.harness(), "wall_open": wall,
+                                "result": "measured", "control_ok": False}))
+        check("a %s with the wall %s: %s" % (kind, "open" if wall else "standing", "tried" if tried else "it stays"),
+              start(), (0, [()] if tried else [], True))
+        if wall:
+            with open(os.path.join(m.state, "status.json"), encoding="utf-8") as f:
+                check("and says why", json.load(f)["update"], "stays the drill has stopped until the owner has looked")
+    later()
+    put(record, json.dumps({"unit": "u1", "kind": "template", "template": "t", "harness": pl.harness(), "wall_open": True}))
+    check("held again", start()[1], [])
+    os.rename(record, record[:-5] + ".looked-at")
+    check("once it is looked at, it is tried at the next start", start()[1], [()])
+    later()
+
     # the files of an earlier move are owed
     mark = put(os.path.join(m.state, "update.pending"), "a b\n")
     settings("")
@@ -678,12 +714,13 @@ PLANTS = [
     ("update.py", '(("success",) if r["path"] in REQUIRED else WELL)', "WELL", "green", "a skipped verify taken for a checked commit"),
     ("update.py", '        if r["status"] != "completed":\n', "        if False:\n", "green", "a run still going read as ended"),
     ("update.py", '        if r is None or r["head_sha"] != new:\n', "        if False:\n", "green", "a commit nothing verified"),
-    ("update.py", "REQUIRED if pushed else (VERIFY,)", "(VERIFY,)", "green", "a push with no secret scan taken for green"),
-    ("update.py", 'or r["actor"] == BOT\n', "or True\n", "green", "a success a person dispatched taken for evidence"),
-    ("update.py", "+ held:", ":", "green", "a failure a person dispatched forgotten"),
-    ("update.py", 'r["head_sha"] == c and trusted(r)', 'r["head_sha"] == c', "green", "a person's dispatch choosing the commit"),
-    ("update.py", "newest.setdefault((r[\"path\"], r[\"event\"]), r)\n",
-     "r[\"head_sha\"] == new and newest.setdefault((r[\"path\"], r[\"event\"]), r)\n", "green", "a failure below the commit forgotten"),
+    ("update.py", "    for path in REQUIRED:\n", "    for path in REQUIRED[:1]:\n", "green", "a push with no secret scan taken for green"),
+    ("update.py", 'pushed = [r for r in found if r["event"] == "push"]', "pushed = found", "green", "a dispatched success taken for evidence"),
+    ("update.py", "+ held:", ":", "green", "a dispatched failure forgotten"),
+    ("update.py", 'r["head_sha"] == c and r["event"] == "push"', 'r["head_sha"] == c', "green", "a dispatch choosing the commit"),
+    ("update.py", ' if order[r["head_sha"]] >= at]', "]", "green", "a failure on a commit that does not come in holding the one that does"),
+    ("update.py", "newest.setdefault(r[\"path\"], r)\n",
+     "r[\"head_sha\"] == new and newest.setdefault(r[\"path\"], r)\n", "green", "a failure below the commit forgotten"),
     ("update.py", 'if git(root, clock, "status", "--porcelain", "--untracked-files=no")[1]:', "if False:", "green",
      "a checkout with changes of its own moved"),
     ("update.py", '[1] != "main":', '[1] == "":', "green", "another branch of the owner's moved"),
@@ -700,6 +737,8 @@ PLANTS = [
     ("pl.py", "    on = False\n    try:", "    on = True\n    try:", "drill", "an update nobody asked for"),
     ("pl.py", "< UPDATE_EVERY", "< 0", "drill", "an update at every start"),
     ("pl.py", "    if not fits(UPDATE_MINUTES):\n", "    if False:\n", "drill", "an update that runs into :05"),
+    ("pl.py", "    if not owed and wall_stop(records(), harness()):\n", "    if False:\n", "drill",
+     "a stop that is the owner's to clear, cleared by a move"),
     ("pl.py", "    theirs = lock(bench_lock())\n    if theirs is None:\n        return owed\n",
      '    theirs = lock(os.path.join(STATE, "another"))\n    if theirs is None:\n        return owed\n', "drill",
      "an update while the benchmark holds its lock"),
