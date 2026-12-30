@@ -116,13 +116,13 @@ def turn(minute, hour=0):
 
 
 check("units follow each other while each is over before :05",
-      turn(7), (0, [("control-norestart", 7), ("control-lost", 16), ("wordpress", 25)]))
+      turn(7), (0, [("control-norestart", 7), ("control-lost", 16), ("control-sqlite", 25)]))
 check("the benchmark's lock is held during every unit", during, [False, False, False])
 check("and is free between any two", clock.pauses, [True, True, True])
 check("and after the run", free(), True)
 check("near the hour nothing starts", turn(40), (0, []))
-check("a unit of 50 minutes is passed over once it cannot end in time", turn(13, 1), (0, [("gitea", 73), ("ghost", 82)]))
-check("and starts when the hour is young", turn(7, 2), (0, [("nextcloud", 127)]))
+check("a unit of 50 minutes is passed over once it cannot end in time", turn(13, 1), (0, [("wordpress", 73), ("gitea", 82)]))
+check("and starts when the hour is young", turn(7, 2), (0, [("nextcloud", 127), ("ghost", 136)]))
 
 pl.records = lambda directory=None: []  # everything is to be done again
 turn_one = one_unit
@@ -191,7 +191,7 @@ del os.environ["PL_ONLY"]
 (record,) = os.listdir(kept)
 os.rename(os.path.join(kept, record), os.path.join(kept, record[:-len(".json")] + ".looked-at"))
 code, units = turn(7, 10)
-check("looked at and renamed, the queue goes on", (code, len(units)), (0, 6))
+check("looked at and renamed, the queue goes on", (code, len(units)), (0, 7))
 
 # --- what a unit is let in on ------------------------------------------------
 # The benchmark is installed again, and units have records behind them.

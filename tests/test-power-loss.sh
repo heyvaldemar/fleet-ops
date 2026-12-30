@@ -10,9 +10,10 @@ trap 'rm -rf "$TMP"' EXIT
 
 PL_STATE="$TMP/state" ASB_STATE="$TMP/asb" XDG_CONFIG_HOME="$TMP/config" \
   python3 -B - "$ROOT/scripts/power-loss" "$TMP" <<'PY'
-import importlib.util, json, os, shutil, sys, time
+import importlib.util, io, json, os, shutil, sqlite3, sys, time
 
 here, tmp = sys.argv[1], sys.argv[2]
+sys.path.insert(0, here)  # guest.py imports apps.py from beside itself
 
 
 def load(name):
@@ -22,7 +23,7 @@ def load(name):
     return module
 
 
-pl, guest = load("pl"), load("guest")
+pl, guest, apps = load("pl"), load("guest"), load("apps")
 checks = 0
 
 
@@ -53,6 +54,7 @@ ARMED = {"db": True, "marker_file": True, "app_url": "https://x/"}
 
 
 def seen(tampered=None, **report):
+    report.setdefault("files", {"settled": "held", "synced": "held", "last": "held"})
     report.setdefault("healthy", True)
     report.setdefault("http", True)
     report.setdefault("markers", {"db_settled": True, "db_last": True, "file_settled": True, "file_last": True})
@@ -86,9 +88,46 @@ check("control: restart no is flagged", pl.verdict("control-norestart", ARMED, d
 check("control: a stack that came up does not pass for one that did not", pl.verdict("control-norestart", ARMED, seen())["control_ok"], False)
 check("control: a silent machine flags nothing", pl.verdict("control-norestart", ARMED, {})["control_ok"], False)
 gone = marks(file_settled=False)
-check("control: a removed marker is flagged", pl.verdict("control-lost", ARMED, seen(True, markers=gone))["control_ok"], True)
+absent = {"settled": "absent", "synced": "held", "last": "held"}
+check("control: a removed marker is flagged", pl.verdict("control-lost", ARMED, seen(True, markers=gone, files=absent))["control_ok"], True)
 check("control: intact data is not flagged as lost", pl.verdict("control-lost", ARMED, seen(True))["control_ok"], False)
-check("control: a loss nobody caused is not the control", pl.verdict("control-lost", ARMED, seen(False, markers=gone))["control_ok"], False)
+check("control: a loss nobody caused is not the control", pl.verdict("control-lost", ARMED, seen(False, markers=gone, files=absent))["control_ok"], False)
+check("control: a removed marker that is not named absent is not flagged",
+      pl.verdict("control-lost", ARMED, seen(True, markers=gone, files=dict(absent, settled="empty")))["control_ok"], False)
+
+# --- the three things a file can be, and the database ------------------------
+v = pl.verdict("template", ARMED, seen(files={"settled": "empty", "synced": "held", "last": "junk", "x": "held"}))
+check("what the guest says of the files, and nothing else it says", v["files"], {"settled": "empty", "synced": "held"})
+check("a server's database is named so", (pl.verdict("template", ARMED, seen())["database"], v["integrity"]), ("server", None))
+LITE = {"db": False, "marker_file": True, "sqlite": {"path": "/d", "find": "q"}, "app_url": "https://x/"}
+
+
+def lite(integrity="ok", **changed):
+    v = pl.verdict("template", LITE, seen(integrity=integrity, markers=marks(**changed)))
+    return v["database"], v["integrity"], v["data"]
+
+
+check("a sound SQLite file with the settled row", lite(), ("sqlite", "ok", "intact"))
+check("its last row is recorded and not judged", lite(db_last=False), ("sqlite", "ok", "intact"))
+check("a settled row that is gone is lost data", lite(db_settled=False), ("sqlite", "ok", "lost"))
+check("a damaged file is lost data, whatever it still answers", lite("damaged"), ("sqlite", "damaged", "lost"))
+check("so is a file that is not there", lite("absent", db_settled=False, db_last=False), ("sqlite", "absent", "lost"))
+check("a file that could not be asked is unknown", lite("unknown", db_settled=None, db_last=None), ("sqlite", "unknown", "unknown"))
+check("a word the guest made up is unknown", lite("fine"), ("sqlite", "unknown", "unknown"))
+alone = pl.verdict("template", {"marker_file": True, "app_url": ""}, seen(integrity="ok", markers=marks()))
+check("with no database looked at, the record says so and keeps no row",
+      (alone["database"], alone["integrity"], alone["markers"]["db_settled"]), ("not_checked", None, None))
+
+
+def sqlite_control(tampered=True, **changed):
+    report = seen(tampered, integrity="ok", markers=marks(**changed))
+    return pl.verdict("control-sqlite", LITE, report)["control_ok"]
+
+
+check("control: a row taken out of a SQLite file is flagged", sqlite_control(db_settled=False), True)
+check("control: a row that is there is not", sqlite_control(), False)
+check("control: a row nobody took is not the control", sqlite_control(False, db_settled=False), False)
+check("control: a lost file beside it is not what it proves", sqlite_control(db_settled=False, file_settled=False), False)
 
 # --- Docker that does not come back ------------------------------------------
 mute = [{"service": "docker", "state": "not answering"}, {"service": "http", "state": "answers nothing"}]
@@ -133,7 +172,7 @@ def rec(kind, result="measured", template="wordpress", release="v1.0.0", **more)
     return dict({"kind": kind, "result": result, "template": template, "release": release, "harness": H}, **more)
 
 
-flagged = [rec("control-norestart", control_ok=True), rec("control-lost", control_ok=True)]
+flagged = [rec("control-norestart", control_ok=True), rec("control-lost", control_ok=True), rec("control-sqlite", control_ok=True)]
 two = [("wordpress", 45), ("gitea", 30)]
 
 
@@ -143,7 +182,16 @@ def pick(recs, pulls=lambda t, r: 0, left=60):
 
 check("the first control goes first", pick([])[1], "control-norestart")
 check("then the second", pick(flagged[:1])[1], "control-lost")
-check("templates only after both", pick(flagged)[:3], ("unit", "template", "wordpress"))
+check("then the third, with a template that has a SQLite file", pick(flagged[:2])[1:3], ("control-sqlite", "vaultwarden"))
+check("templates only after all three", pick(flagged)[:3], ("unit", "template", "wordpress"))
+kuma = dict(rec("template", template="vaultwarden"), level=pl.LEVEL)
+check("a unit of a SQLite template made before its database was looked at is made again",
+      (pl.template_done([rec("template", template="vaultwarden")], "vaultwarden", "v1.0.0"),
+       pl.template_done([kuma], "vaultwarden", "v1.0.0"),
+       pl.template_done([rec("template", template="gitea")], "gitea", "v1.0.0")), (False, True, True))
+check("and its tries are counted from there",
+      (pl.template_done([rec("template", "not_measured", template="forgejo")] * 3, "forgejo", "v1.0.0"),
+       pl.template_done([rec("template", "not_measured", template="forgejo", level=2)] * 3, "forgejo", "v1.0.0")), (False, True))
 check("a control that was not flagged stops everything", pick([rec("control-norestart", control_ok=False)])[0], "stop")
 check("a control from another harness does not count", pick([dict(r, harness="old") for r in flagged])[1], "control-norestart")
 check("three tries that measured nothing stop", pick([rec("control-norestart", "not_measured")] * 3)[0], "stop")
@@ -208,7 +256,206 @@ check("it is not measured, for good, and says why", (none["result"], none["final
 check("and costs no pull", pl.cost("sftp", "v1.0.0"), 0)
 told = pl.totals([("a", 35), ("b", 35), ("c", 35)], [rec("template", template="a"), rec("template", "not_measured", template="b", reason="why")])
 check("the count says how much of the queue was measured", told,
-      ["measured: 1 of 3 templates on the queue", "not measured: 1", "  b: why", "not tried yet: 1"])
+      ["measured: 1 of 3 templates on the queue", "database checked: 0, file only: 0", "  neither a file nor a database: a",
+       "not measured: 1", "  b: why", "not tried yet: 1"])
+units = [rec("template", template="a", markers={"db_settled": True, "file_settled": True}),
+         rec("template", template="b", integrity="damaged", markers={"db_settled": None, "file_settled": True}),
+         rec("template", template="c", markers={"db_settled": None, "file_settled": False})]
+check("a database that was checked and a file alone are counted apart", pl.totals([("a", 35), ("b", 35), ("c", 35)], units)[1:],
+      ["database checked: 2, file only: 1", "  file only, database not looked at: c"])
+check("the drill asks a row of the applications it knows how to ask", sorted(apps.APPS), sorted(pl.SQLITE))
+check("each of them is on the queue", set(pl.SQLITE) - set(names), set())
+check("each names its file, its query and its port",
+      [n for n, a in apps.APPS.items() if not (a.file.startswith("/") and "?" in a.find and "?" in a.delete and a.port)], [])
+
+# --- reading a SQLite file ------------------------------------------------------
+FIND = "SELECT count(*) FROM users WHERE name = ?"
+ASKED = {"settled": "one", "last": "two"}
+
+
+def database(name, rows, wal=True):
+    path = os.path.join(tmp, name)
+    con = sqlite3.connect(path)
+    if wal:
+        con.execute("PRAGMA journal_mode=WAL")
+    con.execute("CREATE TABLE users (name TEXT, pad TEXT)")
+    con.execute("CREATE INDEX by_name ON users (name)")
+    con.executemany("INSERT INTO users VALUES (?, ?)", [(n, "p" * 200) for n in rows])
+    con.commit()
+    con.close()
+    return path
+
+
+def looked(path, **more):
+    got = apps.look(path, FIND, ASKED, **more)
+    return got["integrity"], got["settled"], got["last"]
+
+
+sound = database("sound.db", ["one"])
+check("a sound file, one row there and one not", looked(sound), ("ok", True, False))
+check("asked read only too", looked(sound, modes=("ro",)), ("ok", True, False))
+check("a file that is not there", looked(os.path.join(tmp, "none.db")), ("absent", False, False))
+check("a file that is not a database", looked(put("junk.db", "x" * 4096)), ("damaged", None, None))
+torn = database("torn.db", ["one"] + ["n%d" % i for i in range(400)], wal=False)
+with open(torn, "r+b") as f:
+    f.seek(os.path.getsize(torn) // 2)
+    f.write(b"\x00" * 8192)
+check("a database with pages overwritten is damaged", looked(torn)[0], "damaged")
+check("an empty file is a database with no row of ours", looked(put("empty.db", "")), ("ok", False, False))
+apps.time.sleep = lambda s: None
+for name, path in (("no such row", database("other.db", ["else"])), ("damaged", torn)):
+    try:
+        apps.wait_for(path, FIND, "one", 0)
+        check("the cut waits for a row in a sound file: " + name, "ran", "stopped")
+    except apps.Refused:
+        check("the cut waits for a row in a sound file: " + name, "stopped", "stopped")
+apps.wait_for(sound, FIND, "one", 0)
+
+# Homebox with its API played: it registers, logs in, and sends the row as that
+# account, whether or not the token it is given already says "Bearer".
+asked, real_web = [], apps.web
+for given in ("abc", "Bearer abc"):
+    def played(url, body=None, headers=None, form=False, given=given):
+        asked.append((url.split("7745")[1], body, headers))
+        return (200, '{"token": "%s"}' % given) if url.endswith("/login") else (204, "")
+    del asked[:]
+    apps.web = played
+    box = apps.Homebox()
+    box.at("cid", "10.0.0.2")
+    box.prepare()
+    box.write("pl-x-settled")
+    check("homebox is asked for a tag as its new account: " + given,
+          [(path, headers) for path, _, headers in asked],
+          [("/api/v1/users/register", None), ("/api/v1/users/login", None),
+           ("/api/v1/tags", {"Authorization": "Bearer abc"})])
+    check("the tag is the mark: " + given, asked[-1][1], {"name": "pl-x-settled"})
+apps.web = real_web
+
+# --- what the guest reads -------------------------------------------------------
+check("a marker file that is not there", guest.state_of(os.path.join(tmp, "no-marker"), "m"), "absent")
+check("a marker file of no bytes", guest.state_of(put("m/empty", ""), "m"), "empty")
+check("a marker file of zeros", guest.state_of(put("m/zeros", "\0" * 16), "m"), "other")
+check("a marker file that holds its mark", guest.state_of(put("m/held", "m\n"), "m"), "held")
+check("a folder where the marker was", guest.state_of(tmp, "m"), "unreadable")
+guest.write_synced(os.path.join(tmp, "m", "synced"), "m")
+check("the flushed twin holds the mark", guest.state_of(os.path.join(tmp, "m", "synced"), "m"), "held")
+
+# Both boots of the unit that loses a row, with the machine played: what arm
+# does in which order, what tamper takes, and that the report the guest makes is
+# one the host reads.
+done_, said = [], []
+disk = database("app.db", [])
+
+
+class Played(apps.App):
+    service, port, file = "app", 1, "/data/app.db"
+    find, delete = FIND, "DELETE FROM users WHERE name = ?"
+
+    def prepare(self):
+        done_.append("prepare")
+
+    def ready(self):
+        done_.append("ready")
+
+    def write(self, mark):
+        done_.append("row " + mark.rsplit("-", 1)[1])
+        con = sqlite3.connect(disk)
+        with con:
+            con.execute("INSERT INTO users VALUES (?, '')", (mark,))
+        con.close()
+
+
+class NoRun:
+    """os, but nothing is made under /run."""
+    def __getattr__(self, name):
+        return getattr(os, name)
+
+    def makedirs(self, path, *a, **k):
+        if not path.startswith("/run/"):
+            os.makedirs(path, *a, **k)
+
+
+class NoDisk:
+    def open(self, path):
+        return self
+
+    def extractall(self, to):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *a):
+        pass
+
+
+def played_mark_settled(stack, marks):
+    return put("m/file", marks["settled"])
+
+
+def played_mark_last(stack, marks):
+    done_.append("file last")
+    put("m/file-last", marks["last"])
+
+
+play = load("guest")  # its own copy, so that nothing played here stays behind
+play.apps = type("", (), {"APPS": {"t": Played}, "look": staticmethod(apps.look), "wait_for": staticmethod(apps.wait_for)})
+play.STATE = os.path.join(tmp, "pl-state")
+ENV = {"COMPOSE_PROJECT_NAME": "p", "DOCKER_COMPOSE_FILE": "c.yml", "DATA_PATH_ENV": "=/data"}
+CONF = {"kind": "control-sqlite", "template": "t", "token": "x", "probes": [], "ports": [1, 2], "mirror": "",
+        "settle": 0, "recovery": 1}
+put("unit/harness/env.json", json.dumps(CONF))
+play.install_units = play.install_docker = lambda *a: None
+play.run = lambda *a, **k: (0, "")
+play.must = lambda command, *a, **k: '[{"dev": "eth0"}]' if command[0] == "ip" else ""
+play.open = lambda path, *a, **k: io.StringIO("0") if str(path).startswith("/sys/") else open(path, *a, **k)
+play.uptime = lambda: 1.0
+play.probe = lambda *a: []
+play.emit = lambda event, **facts: said.append((event, json.loads(json.dumps(facts))))
+play.workflow = lambda tree: (ENV, [])
+play.run_steps = lambda tree, env, steps: env
+play.by_digest = lambda refs: 0
+play.watch = lambda *a, **k: {"healthy": 1.0, "http": None, "bad": [], "code": "", "waited": 1}
+play.containers = lambda project: [{"id": "c1", "service": "app", "state": "running", "exit": 0, "health": ""}]
+play.functions = lambda tree, to: to
+play.address = lambda cid: "10.0.0.2"
+play.host_path = lambda cid, inside: disk
+play.mark_settled, play.mark_last = played_mark_settled, played_mark_last
+play.arm(os.path.join(tmp, "unit", "harness"))
+armed = dict(said)["armed"]
+check("the settled row is read back, and the last one is written after the slow work",
+      done_, ["prepare", "ready", "row settled", "ready", "row last", "file last"])
+check("the host is told where the application's file is", armed["sqlite"], {"path": disk, "find": FIND})
+play.tamper()
+taken = play.read_json(play.STATE + "/tampered.json")
+check("the control takes the settled row and no other",
+      (taken, apps.look(disk, FIND, armed["marks"])["settled"], apps.look(disk, FIND, armed["marks"])["last"]),
+      ({"removed": True}, False, True))
+
+real_read = play.read_json
+play.read_json = lambda path: ({"armed": armed, "tamper": True} if path == "/run/pl/order.json"
+                               else CONF if path == "/run/pl/harness/env.json" else real_read(path))
+play.os, play.tarfile, play.INPUT = NoRun(), NoDisk(), put("unit/input", "")
+del said[:]
+play.after()
+events = dict(said)
+found = pl.verdict("control-sqlite", armed, {"booted": (5.0, {}), "tampered": (6.0, events["tampered"]),
+                                             "report": (9.0, events["report"])})
+check("what the guest reports is what the host reads",
+      (found["control_ok"], found["database"], found["integrity"], found["data"], found["files"]),
+      (True, "sqlite", "ok", "lost", {"settled": "held", "synced": "held", "last": "held"}))
+
+# a row that is not there is not one taken away, and no database is made where
+# there was none; the other control still takes the file
+for name, order, removed in (
+        ("twice", {"database": disk, "delete": Played.delete, "mark": armed["marks"]["settled"]}, False),
+        ("no database", {"database": os.path.join(tmp, "gone.db"), "delete": Played.delete, "mark": "m"}, False),
+        ("a file", {"path": put("m/take", "x")}, True)):
+    os.unlink(play.STATE + "/tampered.json")
+    put("pl-state/tamper.json", json.dumps(order))
+    play.tamper()
+    check("tamper: " + name, real_read(play.STATE + "/tampered.json"), {"removed": removed})
+check("tamper left nothing behind", [os.path.exists(os.path.join(tmp, p)) for p in ("gone.db", "m/take")], [False, False])
 
 # --- the image cache ------------------------------------------------------------
 made = pl.registry_config("/s")

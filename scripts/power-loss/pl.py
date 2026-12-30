@@ -53,9 +53,15 @@ CONFIG = os.environ.get("XDG_CONFIG_HOME") or os.path.join(HOME, ".config")
 
 OWNER = "heyvaldemar"
 SUFFIX = "-traefik-letsencrypt-docker-compose"
-CONTROLS = ("control-norestart", "control-lost")
+CONTROLS = ("control-norestart", "control-lost", "control-sqlite")
 KINDS = ("template",) + CONTROLS
 CONTROL_TEMPLATE = "wordpress"
+# the control of a SQLite file needs an application that writes into one
+CONTROL_TEMPLATES = {"control-sqlite": "vaultwarden"}
+# The templates whose application the drill asks for a row of its own (apps.py).
+SQLITE = ("forgejo", "homeassistant", "homebox", "uptime-kuma", "vaultwarden")
+# What a record was asked. 2: those templates' own database, not a file alone.
+LEVEL = 2
 # The disk QEMU is given, QEMU's default mode. SIGKILL loses what the guest
 # still held in memory; what it had handed to its disk stays, flushed or not,
 # in this machine's page cache. A guest that dies, not a drive that lies.
@@ -122,7 +128,7 @@ def status(**pairs):
 def harness():
     """What a record was made with. A control is only good for this much."""
     h = hashlib.sha256()
-    for name in ("pl.py", "guest.py", "wall.sh", "guest.lock"):
+    for name in ("pl.py", "guest.py", "apps.py", "wall.sh", "guest.lock"):
         with open(os.path.join(HERE, name), "rb") as f:
             h.update(name.encode() + b"\0" + f.read() + b"\0")
     return h.hexdigest()[:12]
@@ -186,6 +192,8 @@ def template_done(recs, template, release):
     for r in recs:
         if r.get("kind") != "template" or r.get("template") != template or r.get("release") != release:
             continue
+        if template in SQLITE and r.get("level", 1) < LEVEL:
+            continue  # made before the drill looked at this template's database
         if r.get("result") == "measured" or r.get("final"):
             return True
         tried += 0 if r.get("rate_limited") else 1
@@ -255,15 +263,16 @@ def pick(rows, recs, made_with, release_of, new_pulls, left, in_time=lambda minu
         if state == "unmeasured":
             return ("stop", "%s: %d tries measured nothing, and no template is believed until it is flagged" % (kind, TRIES))
         if state == "due":
-            release = release_of(CONTROL_TEMPLATE)
+            template = CONTROL_TEMPLATES.get(kind, CONTROL_TEMPLATE)
+            release = release_of(template)
             if release is None:
                 return ("wait", "the release of the controls' template cannot be read")
-            limit = minutes.get(CONTROL_TEMPLATE, 45)
-            if not in_time(expected(recs, cut, kind, CONTROL_TEMPLATE, limit)):
+            limit = minutes.get(template, minutes.get(CONTROL_TEMPLATE, 45))
+            if not in_time(expected(recs, cut, kind, template, limit)):
                 return ("wait", "%s would not be over before the benchmark asks at :%02d" % (kind, BENCH_ASKS_AT))
-            if new_pulls(CONTROL_TEMPLATE, release) > left:
+            if new_pulls(template, release) > left:
                 return ("wait", "the pull budget of this six hours is used up")
-            return ("unit", kind, CONTROL_TEMPLATE, release, limit)
+            return ("unit", kind, template, release, limit)
     over = late = 0
     for template, limit in rows:
         release = release_of(template)
@@ -794,7 +803,8 @@ def make_input(directory, tree, conf, order=None):
     staging = os.path.join(directory, "staging")
     shutil.rmtree(staging, ignore_errors=True)
     os.makedirs(os.path.join(staging, "harness"))
-    shutil.copy(os.path.join(HERE, "guest.py"), os.path.join(staging, "harness", "guest.py"))
+    for name in ("guest.py", "apps.py"):
+        shutil.copy(os.path.join(HERE, name), os.path.join(staging, "harness", name))
     write_json(os.path.join(staging, "harness", "env.json"), conf)
     shutil.copytree(tree, os.path.join(staging, "template"), symlinks=True)
     if order is not None:
@@ -819,20 +829,32 @@ def verdict(kind, armed, seen):
     want_http = bool(armed.get("app_url"))
     came_up = bool(report.get("healthy")) and (bool(report.get("http")) or not want_http)
     markers = {k: report.get("markers", {}).get(k) for k in ("db_settled", "db_last", "file_settled", "file_last")}
-    owed = (["db_settled", "db_last"] if armed.get("db") else []) + (["file_settled"] if armed.get("marker_file") else [])
+    # A server's database is asked for both rows. A SQLite file has to be sound
+    # and hold the settled row; its last row is recorded and not judged, as the
+    # last file is, because the application chose when a commit reaches the disk.
+    database = "server" if armed.get("db") else "sqlite" if armed.get("sqlite") else "not_checked"
+    integrity = None
+    if database == "sqlite":
+        integrity = report.get("integrity") if report.get("integrity") in ("ok", "damaged", "absent") else "unknown"
+    owed = {"server": ["db_settled", "db_last"], "sqlite": ["db_settled"]}.get(database, [])
+    owed += ["file_settled"] if armed.get("marker_file") else []
     for name in ("db_settled", "db_last", "file_settled", "file_last"):
-        if not armed.get("db" if name.startswith("db") else "marker_file"):
+        if not (database != "not_checked" if name.startswith("db") else armed.get("marker_file")):
             markers[name] = None
     if not owed:
         data = "not_checked"
-    elif any(markers[n] is False for n in owed):
+    elif integrity in ("damaged", "absent") or any(markers[n] is False for n in owed):
         data = "lost"
-    elif any(markers[n] is not True for n in owed):
+    elif integrity == "unknown" or any(markers[n] is not True for n in owed):
         data = "unknown"
     else:
         data = "intact"
+    said = report.get("files") if isinstance(report.get("files"), dict) else {}
+    files = {k: v for k, v in said.items() if k in ("settled", "synced", "last")
+             and v in ("held", "absent", "empty", "other", "unreadable")}
     failed = report.get("failed") if isinstance(report.get("failed"), list) else []
-    out = {"came_up": came_up, "data": data, "markers": markers, "failed": failed,
+    out = {"came_up": came_up, "data": data, "markers": markers, "failed": failed, "database": database,
+           "integrity": integrity, "files": files or None,
            "seconds_boot": round(seen["booted"][0], 1) if "booted" in seen else None,
            "seconds_to_healthy": since(healthy) if healthy and report.get("healthy") else None,
            "seconds_to_http": since(http_) if http_ and report.get("http") else None,
@@ -840,10 +862,16 @@ def verdict(kind, armed, seen):
     if not report:
         out["reason"] = "the machine did not come back far enough to report"
         out["data"] = "unknown" if owed else "not_checked"
+    removed = bool(seen.get("tampered", (0, {}))[1].get("removed"))
     if kind == "control-norestart":
         out["control_ok"] = bool(report) and not came_up and bool(failed)
     elif kind == "control-lost":
-        out["control_ok"] = came_up and data == "lost" and bool(seen.get("tampered", (0, {}))[1].get("removed"))
+        # the file that was taken away is named absent, not merely "not there"
+        out["control_ok"] = came_up and data == "lost" and removed and files.get("settled") == "absent"
+    elif kind == "control-sqlite":
+        # the row is missed in a sound database whose file beside it is held
+        out["control_ok"] = (came_up and data == "lost" and removed and integrity == "ok"
+                             and markers["db_settled"] is False and markers["file_settled"] is True)
     if any(isinstance(f, dict) and f.get("service") == "docker" and f.get("state") == "not answering" for f in failed):
         # Nobody could ask what came back. That is not the template failing and
         # not a lost row; totals() counts it on its own.
@@ -906,7 +934,7 @@ def one_unit(kind, template, release, minutes, window=None):
     shutil.rmtree(directory, ignore_errors=True)
     os.makedirs(os.path.join(directory, "seed"))
     os.makedirs(logs)
-    base = {"unit": uid, "kind": kind, "template": template, "release": release, "harness": harness(),
+    base = {"unit": uid, "kind": kind, "template": template, "release": release, "harness": harness(), "level": LEVEL,
             "qemu_cache": QEMU_CACHE, "settle_seconds": SETTLE_SECONDS,
             "where": "a GitHub-hosted runner" if os.environ.get("GITHUB_ACTIONS") == "true" else "a Linux workstation"}
     cpus, mem, disk = guest_size()
@@ -1008,7 +1036,7 @@ def one_unit(kind, template, release, minutes, window=None):
             write_json(os.path.join(STATE, "cached.json"), sorted(cached() | set(new)))
 
         # --- the second life: the same disk, nothing touched
-        order = {"armed": armed, "tamper": kind == "control-lost"}
+        order = {"armed": armed, "tamper": kind in ("control-lost", "control-sqlite")}
         make_input(directory, tree, conf, order)
         say("unit %s: power cut, second boot" % uid)
         second = Guest(directory, logs, 2, ear.ports)
@@ -1204,16 +1232,28 @@ def units():
         time.sleep(5)
 
 
+def checked(rec):
+    """What of a unit's data was read: "database", "file" (a marker file and no
+    database) or "nothing". Read off the answers, so records made before the
+    drill said which database it looked at count the same way."""
+    markers = rec.get("markers") or {}
+    if markers.get("db_settled") is not None or rec.get("integrity") in ("ok", "damaged", "absent"):
+        return "database"
+    return "file" if markers.get("file_settled") is not None else "nothing"
+
+
 def summary():
-    print("%-14s %-17s %-22s %-10s %-12s %8s %8s %-8s %s" % ("unit", "kind", "template", "release", "result", "healthy", "http", "data", "what did not come up"))
+    line = "%-14s %-17s %-22s %-10s %-12s %8s %8s %-8s %-8s %s"
+    print(line % ("unit", "kind", "template", "release", "result", "healthy", "http", "data", "read", "what did not come up"))
     for r in records():
         failed = " ".join("%s(%s)" % (f.get("service"), f.get("state")) for f in r.get("failed") or [])
         word = r["result"] if r["result"] != "measured" else "came up" if r.get("came_up") else "did not"
         if r.get("kind") in CONTROLS and r["result"] == "measured":
             word = "flagged" if r.get("control_ok") else "NOT FLAGGED"
-        print("%-14s %-17s %-22s %-10s %-12s %8s %8s %-8s %s" % (
+        print(line % (
             r.get("unit"), r.get("kind"), r.get("template"), r.get("release"), word,
-            r.get("seconds_to_healthy") or "-", r.get("seconds_to_http") or "-", r.get("data") or "-", failed or r.get("reason", "")))
+            r.get("seconds_to_healthy") or "-", r.get("seconds_to_http") or "-", r.get("data") or "-",
+            checked(r) if r["result"] == "measured" else "-", failed or r.get("reason", "")))
     print("\n".join(totals(queue(os.environ.get("PL_QUEUE")), records())))
     why = wall_stop(records(), harness())
     if why:
@@ -1224,15 +1264,24 @@ def totals(rows, recs):
     """How much of the queue has been measured. A template counts as measured
     when a unit of it measured; the rest are named with why."""
     measured, not_measured, untried = [], [], []
+    read = {"database": [], "file": [], "nothing": []}
     for template, _ in rows:
         mine = [r for r in recs if r.get("kind") == "template" and r.get("template") == template]
-        if any(r.get("result") == "measured" for r in mine):
+        done = [r for r in mine if r.get("result") == "measured"]
+        if done:
             measured.append(template)
+            read[checked(done[-1])].append(template)
         elif mine:
             not_measured.append("  %s: %s" % (template, str(mine[-1].get("reason", ""))[:160]))
         else:
             untried.append(template)
     out = ["measured: %d of %d templates on the queue" % (len(measured), len(rows))]
+    if measured:
+        out.append("database checked: %d, file only: %d" % (len(read["database"]), len(read["file"])))
+    if read["file"]:
+        out.append("  file only, database not looked at: %s" % ", ".join(read["file"]))
+    if read["nothing"]:
+        out.append("  neither a file nor a database: %s" % ", ".join(read["nothing"]))
     if not_measured:
         out += ["not measured: %d" % len(not_measured)] + not_measured
     if untried:

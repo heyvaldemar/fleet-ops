@@ -2,8 +2,8 @@ name: Power loss, proved on a runner
 
 # The drill of docs/power-loss.md, end to end on a GitHub runner that has
 # /dev/kvm: the wall shown shut and shown open, the drill installed the way its
-# owner installs it and started through its own user service. The two controls
-# go first and each has to be flagged; only then are three templates on
+# owner installs it and started through its own user service. The three controls
+# go first and each has to be flagged; only then are eight templates on
 # different bases drilled. By hand, or when the drill itself changes. There is
 # no schedule: the fleet is drilled on the owner's machine.
 
@@ -35,6 +35,7 @@ jobs:
         include:
           - {kind: control-norestart, template: wordpress}
           - {kind: control-lost, template: wordpress}
+          - {kind: control-sqlite, template: vaultwarden}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:
@@ -164,9 +165,20 @@ jobs:
           elif rec["kind"] == "control-lost":
               assert rec["control_ok"] is True and rec["came_up"] is True and rec["data"] == "lost"
               assert rec["markers"]["file_settled"] is False and rec["markers"]["db_settled"] is True
+              assert rec["files"]["settled"] == "absent" and rec["files"]["synced"] == "held", rec["files"]
+          elif rec["kind"] == "control-sqlite":
+              assert rec["control_ok"] is True and rec["came_up"] is True and rec["data"] == "lost"
+              assert rec["database"] == "sqlite" and rec["integrity"] == "ok"
+              assert rec["markers"]["db_settled"] is False and rec["markers"]["file_settled"] is True
           else:
               # what a template does is its answer, not the check's: the record has to hold one
               assert rec["came_up"] in (True, False) and rec["data"] in ("intact", "lost", "unknown")
+              # and the database has to have been looked at, a server's or the application's own file
+              if rec["template"] in ("homebox", "vaultwarden", "forgejo", "uptime-kuma", "homeassistant"):
+                  assert rec["database"] == "sqlite" and rec["integrity"] in ("ok", "damaged", "absent"), rec
+                  assert rec["markers"]["db_settled"] is not None and rec["markers"]["db_last"] is not None
+              else:
+                  assert rec["database"] == "server", rec
           PY
 
       - name: Nothing is left running
@@ -215,6 +227,13 @@ jobs:
           - {kind: template, template: wordpress}
           - {kind: template, template: gitea}
           - {kind: template, template: nextcloud}
+          # and the five whose own SQLite file the drill reads, each asked for
+          # a row in its own way
+          - {kind: template, template: homebox}
+          - {kind: template, template: vaultwarden}
+          - {kind: template, template: forgejo}
+          - {kind: template, template: uptime-kuma}
+          - {kind: template, template: homeassistant}
     runs-on: ubuntu-latest
     timeout-minutes: 75
     env:

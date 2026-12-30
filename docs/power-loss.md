@@ -17,14 +17,16 @@ One template in one new QEMU guest.
    workflow (its networks, its `.env`, its hosts entries), then `up -d`. The
    unit waits until every service is running and healthy and the page answers.
 2. Markers are written the way the template's `tests/dr-drill.sh` writes them: a
-   database row and a file in the data directory. After 60 seconds, a second row
-   and a second file, and the power is cut at once.
+   database row and a file in the data directory. Where that drill names no
+   database engine and the application keeps a SQLite file, the application is
+   asked for a row of its own (below). After 60 seconds, a second row and a
+   second file, and the power is cut at once.
 3. `SIGKILL` to the QEMU process. No `sync`, no container stopped, no shutdown.
 4. The same guest starts from the same disk and nobody touches it. The drill
    watches what Docker brings back, for up to 15 minutes, and reads the markers.
 5. One line of JSON: template, release, whether it came up, seconds from power
    on to healthy and to the first answer over HTTPS, whether the data is intact,
-   and what did not come back.
+   what was read to say so, and what did not come back.
 
 If Docker does not answer when the power is back, nobody can say what came
 back. The unit is `not_measured`: not a failed stack and not lost data. The
@@ -40,23 +42,63 @@ why, and no guest starts for it. At the time of writing that is 7 of the 50
 templates on the queue, so a full round measures 43 of 50, which is not the same
 as the fleet being checked. `pl.py summary` ends with that count.
 
-Data is judged by the two database rows (the last one is a committed
-transaction, seconds old at the cut) and the settled file. The last file is
-recorded and not judged: an application that never calls `fsync` may lose a file
-written a moment earlier, and that is how filesystems work.
+## What is judged
 
-## Two controls, first
+| The template | Database | Judged |
+|---|---|---|
+| its drill names an engine (PostgreSQL, MariaDB and so on) | `server` | both rows and the settled file |
+| homebox, vaultwarden, forgejo, uptime-kuma, homeassistant | `sqlite` | the file opens and passes `PRAGMA integrity_check`, the settled row, the settled file |
+| every other one | `not_checked` | the settled file alone, where it names a data directory |
 
-No template is drilled until both have been flagged by the same version of the
-drill. A change to the drill makes them due again.
+`not_checked` says nothing about a database. Of the templates in that row,
+several keep a SQLite file the drill does not look at yet (ollama's web
+interface, mailu, beszel, navidrome, jellyfin, audiobookshelf), portainer keeps
+its state in BoltDB, and homepage and dozzle keep no database. `pl.py summary`
+counts "database checked" and "file only" apart and names the second.
+
+**The row is the application's.** A Homebox tag is made over its API, a
+vaultwarden account is registered, a Forgejo organisation is made over its API,
+an uptime-kuma tag over its Socket.IO API, a Home Assistant state is set over its
+REST API. The drill then only reads the file. How soon a commit reaches the disk
+is set per connection (`PRAGMA synchronous`), so a row the drill inserted itself
+would measure the drill.
+
+**The last row of a SQLite file is recorded and not judged**, like the last
+file. With a write-ahead log and `synchronous=NORMAL` a commit is not flushed
+when the application answers, and SQLite documents that the newest ones may be
+gone after a power cut. vaultwarden 1.37.5 and uptime-kuma 2.5.13 set `NORMAL`
+on their connections, Forgejo's driver does by default, and Home Assistant
+commits a few seconds after the request. `markers.db_last` says what happened.
+The last row of a server's database is a committed transaction, and it is judged.
+
+**Which file is judged.** The settled file is written as the template's own
+drill writes it, without `fsync`, and is judged: 60 seconds is longer than the
+kernel holds a written page before it writes it back. `files` says what each
+file holds after the cut: `held`, `absent`, `empty`, `other` or `unreadable`.
+Beside the settled one the drill writes a second copy and does flush it
+(`synced`), which is not judged: where it is held and the settled one is not,
+the settled one was never written back; where both are gone, something took
+them. The last file is recorded and not judged: an application that never calls
+`fsync` may lose a file written a moment earlier, and that is how filesystems
+work.
+
+## Three controls, first
+
+No template is drilled until all three have been flagged by the same version of
+the drill. A change to the drill makes them due again.
 
 | Control | What is planted | What the drill has to say |
 |---|---|---|
 | `control-norestart` | every service gets `restart: "no"` | the stack did not come up |
-| `control-lost` | the settled marker file is removed from the disk before Docker starts for the second time | data lost |
+| `control-lost` | the settled marker file is removed from the disk before Docker starts for the second time | data lost, the file `absent` |
+| `control-sqlite` | the application's settled row is deleted from its SQLite file, at the same moment | data lost in a database that passes its check |
 
 A control that is not flagged, or that three tries could not measure, stops the
 queue.
+
+No control damages a SQLite file in a guest. That the check calls a damaged
+file damaged is held by `tests/test-power-loss.sh`, on a file with pages
+overwritten.
 
 ## What this is, and what it is not
 
@@ -175,12 +217,18 @@ one of its three tries.
 ```json
 {"unit": "20300101120000", "kind": "template", "template": "example", "release": "v1.0.0",
  "result": "measured", "came_up": true, "data": "intact",
+ "database": "sqlite", "integrity": "ok", "level": 2,
  "seconds_boot": 21.4, "seconds_to_healthy": 63.0, "seconds_to_http": 66.2,
- "failed": [], "markers": {"db_settled": true, "db_last": true, "file_settled": true, "file_last": false},
+ "failed": [], "markers": {"db_settled": true, "db_last": false, "file_settled": true, "file_last": false},
+ "files": {"settled": "held", "synced": "held", "last": "absent"},
  "cache": true, "images_by_digest": 3,
  "last_write_to_cut_seconds": 0.0, "qemu_cache": "writeback",
  "wall": {"probes": 7, "stopped_first_boot": 7, "stopped_second_boot": 7, "reached_this_machine": 0}}
 ```
+
+A record made before the drill looked at the SQLite files has no `level`. Such
+records stay as they are and are counted by what they hold; for the five
+templates above the queue drills the same release once more.
 
 `result: not_measured` carries a `reason` and says nothing about the template.
 Logs of the last 200 units, the guest's console among them, are in

@@ -21,6 +21,13 @@ check or a job, a patch fixes one.
   measured. Where the agent-security-benchmark night runner is installed, its
   queue comes first: a unit starts on what units before it took, and is stopped
   without a record if it would still be running when the runner asks.
+- **The power-loss drill reads the application's SQLite file.** For homebox,
+  vaultwarden, forgejo, uptime-kuma and homeassistant, whose restore drill names
+  no database engine, the application is asked for a row over its own API, and
+  after the cut the file has to open, pass `PRAGMA integrity_check` and hold it.
+  A third control deletes that row and has to be flagged. A record says which
+  marker file is absent, empty or different, and `summary` counts "database
+  checked" apart from "file only".
 - **A security advisory check a repository can opt into.**
   `templates/check-advisories.py` reads the advisories each pinned project
   publishes at its own repository and fails when one names the pinned version at
