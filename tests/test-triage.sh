@@ -539,6 +539,107 @@ same "none kept, nothing said" "" "$(kept_said 0)"
 same "and the run says it after the sweep" "1" \
   "$(awk '/do sweep_prepared_branches "\$repo"; done$/{a=NR} /^report_kept$/{if (a && NR > a) {print 1; exit}}' "$ROOT/scripts/fleet-triage.sh")"
 
+echo
+echo "== a pushed refresh whose run stopped on port 443 is asked again, not reverted"
+# The same runner failure, met one step earlier: settle_pending reverted a
+# refresh on the run's conclusion, before one of our containers had started.
+SP_DIR="$WORK/settle"
+JA='docker compose up + HTTPS smoke'; JB='docker compose up + LDAP smoke'
+DRIFT='Check pinned images for upstream drift'; LINT='Lint workflow, compose, and shell'
+: > "$WORK/unexpected"
+said() { printf '%s\tStart the stack\t%s\n' "$1" "$2"; }   # one line of a run's log
+settle() {   # settle <attempt> <failed jobs, one a line> <log> -> OUT; SP_DRY, SP_ACCEPT, SP_STATUS, SP_CONCL, SP_PASS
+  rm -rf "$SP_DIR" "$SP_DIR.git"; : > "$WORK/reruns"; : > "$WORK/cuts"
+  git init -q --bare -b main "$SP_DIR.git"
+  git init -q -b main "$SP_DIR"
+  echo old > "$SP_DIR/pin"; git -C "$SP_DIR" add pin
+  git -C "$SP_DIR" -c user.name=t -c user.email=t@t commit -qm init
+  echo new > "$SP_DIR/pin"; git -C "$SP_DIR" -c user.name=t -c user.email=t@t commit -qam refresh
+  git -C "$SP_DIR" remote add origin "$SP_DIR.git"; git -C "$SP_DIR" push -q origin main
+  SP_SHA="$(git -C "$SP_DIR" rev-parse HEAD)"
+  # Pushed long ago, so anything judged by age alone shows.
+  printf '[{"repo":"app","sha":"%s","wf":"deployment-verification.yml","kind":"digest","pushed_at":"2026-01-01T00:00:00Z"}]\n' "$SP_SHA" > "$WORK/pending.json"
+  (
+    set -euo pipefail
+    SP_ATTEMPT="$1" SP_JOBS="$2" SP_LOG="$3"
+    PENDING="$WORK/pending.json"; REPORT="$WORK/settle-report"; WORKDIR="$WORK"
+    DRY_RUN="${SP_DRY:-false}"; STALE_HOURS=12; OWNER=owner
+    REFRESHED=0; HEALED=(); RERUns=0; NOTES=(); SETTLE_SPOKE_FOR=()
+    workflow_for() { echo deployment-verification.yml; }
+    runs_on_main() {   # like gh, it answers with the fields it was asked for
+      local at=""
+      case "$4" in *attempt*) at=",\"attempt\":$SP_ATTEMPT" ;; esac
+      printf '[{"headSha":"%s","status":"%s","conclusion":"%s","databaseId":7%s}]' \
+        "$SP_SHA" "${SP_STATUS:-completed}" "${SP_CONCL-failure}" "$at"
+    }
+    gh() {
+      case "$*" in
+        "run view 7 --repo owner/app --json jobs"*'join(",")'*) paste -sd, - <<<"$SP_JOBS" ;;
+        "run view 7 --repo owner/app --json jobs"*) printf '%s\n' "$SP_JOBS" ;;
+        # A log that cannot be read is a failed call that writes nothing.
+        "run view 7 --repo owner/app --log") [ -n "$SP_LOG" ] && printf '%s\n' "$SP_LOG" ;;
+        "run rerun 7 --repo owner/app --failed") echo "$*" >> "$WORK/reruns"; [ "${SP_ACCEPT:-yes}" = yes ] ;;
+        "workflow run "*) return 0 ;;
+        "api "*) return 1 ;;
+        *) echo "$*" >> "$WORK/unexpected"; return 1 ;;
+      esac
+    }
+    workdir_for() { echo "$SP_DIR"; }
+    cut_release() { echo "$*" >> "$WORK/cuts"; }
+    sleep() { :; }
+    section() { :; }
+    settle_pending
+    for n in "${NOTES[@]+"${NOTES[@]}"}"; do echo "$n"; done
+    echo "pin=$(git -C "$SP_DIR.git" show main:pin) rows=$(jq length "$PENDING") reruns=$(grep -c . "$WORK/reruns" || true) cut=$(grep -c . "$WORK/cuts" || true)"
+    if [ "${SP_PASS:-no}" = yes ]; then
+      rerun_red_run app
+      echo "after the rerun pass: reruns=$(grep -c . "$WORK/reruns" || true) notes=${#NOTES[@]}"
+    fi
+  ) > "$WORK/settle.out" 2>&1
+  OUT="$(cat "$WORK/settle.out")"
+}
+HELD="$(said "$JA" "$P443")"
+REVERTED="app: CI answered 'failure' on the digest refresh — reverted, needs a human"$'\n'"pin=old rows=0 reruns=0 cut=0"
+asked() { printf '%s\n%s' "app: reran run 7 of the digest refresh — $C443, rerun $1; the refresh stays and is judged next run" "pin=new rows=1 reruns=1 cut=0"; }
+SP_PASS=yes settle 1 "$JA" "$HELD"
+same "a refresh that met port 443 stays, is asked again, and the rerun pass leaves it" \
+  "$(asked 1)"$'\n'"after the rerun pass: reruns=1 notes=1" "$OUT"
+settle 3 "$JA" "$HELD"
+same "and again on attempt 3" "$(asked 3)" "$OUT"
+SP_PASS=yes settle 4 "$JA" "$HELD"
+same "on attempt 4 it is reverted with the cause named, once" \
+  "app: CI answered 'failure' on the digest refresh ($C443, attempt 4) — reverted, needs a human"$'\n'"pin=old rows=0 reruns=0 cut=0"$'\n'"after the rerun pass: reruns=0 notes=1" "$OUT"
+settle 1 "$JA" "$(said "$JA" "some other failure")"
+same "any other failure is reverted, as before" "$REVERTED" "$OUT"
+settle 1 "$JA"$'\n'"$JB" "$HELD"$'\n'"$(said "$JB" "assertion failed")"
+same "one job on the port beside one that failed by itself: reverted" "$REVERTED" "$OUT"
+settle 1 "$JA"$'\n'"$JB" "$HELD"$'\n'"$(said "$JB" "$P443")"
+same "two jobs, both on the port: asked again" "$(asked 1)" "$OUT"
+settle 1 "$JA"$'\n'"$DRIFT" "$HELD"$'\n'"$(said "$DRIFT" "one pin behind")"
+same "the drift alarm beside it does not make it a verdict" "$(asked 1)" "$OUT"
+settle 1 "$JA"$'\n'"$LINT" "$HELD"$'\n'"$(said "$LINT" "SC2086")"
+same "nor does a red lint job" "$(asked 1)" "$OUT"
+settle 1 "" "$HELD"
+same "a job list that cannot be read is not the port: reverted" "$REVERTED" "$OUT"
+settle 1 "$JA" ""
+same "nor is a log that cannot be read" "$REVERTED" "$OUT"
+SP_DRY=true SP_PASS=yes settle 2 "$JA" "$HELD"
+same "a dry run says it would rerun, once, and does not" \
+  "app: would rerun run 7 of the digest refresh — $C443, rerun 2"$'\n'"pin=new rows=1 reruns=0 cut=0"$'\n'"after the rerun pass: reruns=0 notes=1" "$OUT"
+SP_DRY=true settle 4 "$JA" "$HELD"
+same "and on attempt 4 it says it would revert, and why" \
+  "app: CI answered 'failure' ($C443, attempt 4) — would revert $SP_SHA"$'\n'"pin=new rows=1 reruns=0 cut=0" "$OUT"
+SP_ACCEPT=no SP_PASS=yes settle 1 "$JA" "$HELD"
+same "a rerun GitHub refuses keeps the refresh and asks a person" \
+  "app: run 7 of the digest refresh could not be rerun — $C443; the refresh stays on main unjudged, needs a human"$'\n'"pin=new rows=1 reruns=1 cut=0"$'\n'"after the rerun pass: reruns=1 notes=1" "$OUT"
+SP_STATUS=in_progress SP_CONCL='' settle 2 "" ""
+case "$OUT" in *"is still running — judged next run"$'\n'"pin=new rows=1 reruns=0 cut=0") ok "a rerun still going is waited for, however old the push" ;; *) no "running rerun: $OUT" ;; esac
+SP_STATUS=in_progress SP_CONCL='' settle 1 "" ""
+case "$OUT" in *"has still not answered — main carries it unjudged, needs a human"$'\n'"pin=new rows=0 reruns=0 cut=0") ok "a first run that never answers still reaches a person" ;; *) no "stale first run: $OUT" ;; esac
+SP_CONCL=success settle 2 "" ""
+case "$OUT" in *"refresh pushed "*"h ago is green"*$'\n'"pin=new rows=0 reruns=0 cut=1") ok "green on a later attempt is released" ;; *) no "green rerun: $OUT" ;; esac
+same "and settling asks GitHub for nothing else" "" "$(cat "$WORK/unexpected")"
+
 set -e
 
 echo

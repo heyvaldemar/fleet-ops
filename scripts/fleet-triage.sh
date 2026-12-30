@@ -1375,7 +1375,7 @@ released_in() {   # released_in <repo> <sha>: the highest tag that already holds
 
 settle_pending() {
   [ -s "$PENDING" ] || return 0
-  local repo sha wf kind age verdict dir keep=()
+  local repo sha wf kind age verdict dir attempt held_port keep=()
   section "Pushed last run, judged now"
   local any=0
   while IFS=$'\t' read -r repo sha wf kind age; do
@@ -1389,7 +1389,7 @@ settle_pending() {
     # still says nothing the row is kept, with no verdict, for the next run.
     runs_json="" run_for_sha=""
     for _try in 1 2; do
-      if runs_json="$(runs_on_main "$repo" "$wf" 30 headSha,status,conclusion,databaseId 2>/dev/null)" && [ -n "$runs_json" ]; then
+      if runs_json="$(runs_on_main "$repo" "$wf" 30 headSha,status,conclusion,databaseId,attempt 2>/dev/null)" && [ -n "$runs_json" ]; then
         break
       fi
       runs_json=""; sleep 5
@@ -1421,6 +1421,30 @@ settle_pending() {
           verdict="neutral"
           note "$repo: the $kind refresh is left in place — the only red job was [$red_jobs], a lint of this repository's own scripts, which a digest change cannot cause; the lint failure is its own finding, and the refresh is judged as HEAD below"
         fi
+      fi
+    fi
+    attempt="$(jq -r '.attempt // 1' <<<"${run_for_sha:-null}" 2>/dev/null || echo 1)"
+    # A RUN THAT STOPPED ON PORT 443 IS NOT A VERDICT ON WHAT WAS PUSHED EITHER:
+    # no container of ours started (see PORT_443_LINE below). The refresh stays,
+    # the run is asked again and judged next run; nothing is waited on. After the
+    # last attempt it is reverted like any other red one, with the cause named.
+    held_port=""
+    if [ "$verdict" = "failure" ] && [ -n "$rid_for_sha" ] && port_443_only "$repo" "$rid_for_sha"; then
+      # The rerun pass below reads the same run, and would ask for it again
+      # before GitHub shows it as queued.
+      SETTLE_SPOKE_FOR+=("$rid_for_sha")
+      if [ "$attempt" -ge "$PORT_443_ATTEMPTS" ]; then
+        held_port=" ($PORT_443_CAUSE, attempt $attempt)"
+      else
+        if [ "$DRY_RUN" = "true" ]; then
+          note "$repo: would rerun run $rid_for_sha of the $kind refresh — $PORT_443_CAUSE, rerun $attempt"
+        elif gh run rerun "$rid_for_sha" --repo "$OWNER/$repo" --failed >/dev/null 2>&1; then
+          note "$repo: reran run $rid_for_sha of the $kind refresh — $PORT_443_CAUSE, rerun $attempt; the refresh stays and is judged next run"
+        else
+          note "$repo: run $rid_for_sha of the $kind refresh could not be rerun — $PORT_443_CAUSE; the refresh stays on main unjudged, needs a human"
+        fi
+        keep+=("$sha")
+        continue
       fi
     fi
     case "$(pending_action "$verdict")" in
@@ -1457,7 +1481,9 @@ settle_pending() {
         keep+=("$sha")
         ;;
       wait)
-        if [ "${age%%.*}" -ge "$STALE_HOURS" ]; then
+        # The age says a workflow never answered. A later attempt is a rerun:
+        # it did answer, and GitHub ends a queued or running job by itself.
+        if [ "${age%%.*}" -ge "$STALE_HOURS" ] && [ "$attempt" -le 1 ]; then
           note "$repo: the $kind refresh $sha was pushed ${age}h ago and its CI has still not answered — main carries it unjudged, needs a human"
         else
           note "$repo: the $kind refresh pushed ${age}h ago is still running — judged next run"
@@ -1472,14 +1498,14 @@ settle_pending() {
         ;;
       revert)
         if [ "$DRY_RUN" = "true" ]; then
-          note "$repo: CI answered '$verdict' — would revert $sha"
+          note "$repo: CI answered '$verdict'$held_port — would revert $sha"
         elif dir="$(workdir_for "$repo")" && [ -n "$dir" ] \
              && git -C "$dir" -c user.name="$GIT_AUTHOR" -c user.email="$GIT_EMAIL" revert --no-edit "$sha" >/dev/null 2>&1 \
              && git -C "$dir" push -q origin main; then
-          note "$repo: CI answered '$verdict' on the $kind refresh — reverted, needs a human"
+          note "$repo: CI answered '$verdict' on the $kind refresh$held_port — reverted, needs a human"
         else
           [ -n "${dir:-}" ] && git -C "$dir" revert --abort >/dev/null 2>&1
-          note "$repo: CI answered '$verdict' on the $kind refresh and the revert did not land — main still carries $sha, needs a human"
+          note "$repo: CI answered '$verdict' on the $kind refresh$held_port and the revert did not land — main still carries $sha, needs a human"
         fi
         ;;
     esac
@@ -1568,6 +1594,29 @@ rerun_verdict() {
 PORT_443_LINE='failed to bind host port 0.0.0.0:443/tcp: address already in use'
 PORT_443_CAUSE="GitHub's runner holds port 443 (runner-images#15496)"
 PORT_443_ATTEMPTS=4
+# Runs settle_pending has already answered for, so the rerun pass leaves them.
+SETTLE_SPOKE_FOR=()
+
+# port_443_only <repo> <run-id>: did the run stop on the held port and on nothing
+# else? Every failed job that is a verdict on a push has to carry the line in its
+# own part of the log. A job list or a log that cannot be read is not a yes.
+port_443_only() {
+  local repo="$1" rid="$2" logf="$WORKDIR/settle.log" names job seen=0
+  gh run view "$rid" --repo "$OWNER/$repo" --log > "$logf" 2>/dev/null || true
+  grep -qF -- "$PORT_443_LINE" "$logf" || return 1
+  names="$(gh run view "$rid" --repo "$OWNER/$repo" --json jobs \
+      --jq '.jobs[] | select(.conclusion=="failure") | .name' 2>/dev/null || true)"
+  while IFS= read -r job; do
+    [ -n "$job" ] || continue
+    # The freshness alarm and the linters are not verdicts on a push. Matched on
+    # the whole name, one job a line: a comma inside a name does not split it.
+    if grep -qiE 'upstream drift|^[[:space:]]*Lint ' <<<"$job"; then continue; fi
+    awk -F'\t' -v job="$job" -v line="$PORT_443_LINE" \
+      '$1 == job && index($0, line) { found = 1 } END { exit !found }' "$logf" || return 1
+    seen=1
+  done <<<"$names"
+  [ "$seen" -eq 1 ]
+}
 
 rerun_red_run() {   # rerun_red_run <repo>: the rerun pass for one repository's latest run on main
   local repo="$1" wf run_json concl status attempt rid failed_jobs logf verdict
@@ -1579,6 +1628,7 @@ rerun_red_run() {   # rerun_red_run <repo>: the rerun pass for one repository's 
   attempt="$(jq -r '.[0].attempt // 1' <<<"$run_json")"
   rid="$(jq -r '.[0].databaseId // empty' <<<"$run_json")"
   if [ "$status" != "completed" ] || [ "$concl" != "failure" ]; then return 0; fi
+  case " ${SETTLE_SPOKE_FOR[*]:-} " in *" $rid "*) return 0 ;; esac
   # THE LOG IS READ BEFORE THE ATTEMPTS ARE COUNTED, because port 443 has a
   # count of its own. One file, overwritten per repository, gone with WORKDIR.
   logf="$WORKDIR/rerun.log"
