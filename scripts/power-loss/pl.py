@@ -296,7 +296,8 @@ def pick(rows, recs, made_with, release_of, new_pulls, left, in_time=lambda minu
                 return ("wait", "the pull budget of this six hours is used up")
             return ("unit", kind, template, release, limit)
     over = late = 0
-    # every template first; then, where it has a server's database, the cut while writing
+    # template units come first; then, where it has a server's database, the cut while
+    # writing. Whichever has to wait for time or pulls is passed over, not waited for
     units_left = [("template", t, m) for t, m in rows] + [("writing", t, m) for t, m in rows if served(recs, t)]
     for kind, template, limit in units_left:
         release = release_of(template)

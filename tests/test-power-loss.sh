@@ -190,6 +190,9 @@ both = flagged + [rec("template", database="server"), rec("template", template="
 check("after every template, the cut while writing, in the queue's order",
       (pick(both)[1:3], pick(both + [rec("writing")])[1:3]), (("writing", "wordpress"), ("writing", "gitea")))
 check("and then nothing", pick(both + [rec("writing"), rec("writing", template="gitea")]), ("empty",))
+check("a template unit that waits for pulls does not hold the writing back",
+      pl.pick(two + [("ghost", 45)], both, H, lambda t: "v1.0.0", lambda t, r: 5 if t == "ghost" else 0, 0)[1:3],
+      ("writing", "wordpress"))
 check("a new release is written into only once a unit has read its database",
       pl.pick(two, both, H, lambda t: "v2.0.0", lambda t, r: 0, 60)[1], "template")
 check("a template whose database no unit has read is not written into",

@@ -91,9 +91,10 @@ work.
 ## The cut while writing
 
 A `template` unit asks about rows committed before a quiet cut. A `writing` unit
-cuts the power while rows are still arriving. It comes after every template has
-had its unit, for the templates whose server database a unit has read, on
-PostgreSQL, MariaDB or MySQL.
+cuts the power while rows are still arriving. The queue offers these after the
+`template` units, for the templates whose server database a unit has read, on
+PostgreSQL, MariaDB or MySQL. A `template` unit that has to wait for time or for
+pulls does not hold them back.
 
 The guest makes a table for numbered rows and lets the disk settle. Then one
 writer inserts a row, waits for the database to answer the commit, tells the

@@ -185,7 +185,9 @@ jobs:
               # and the database has to have been looked at, a server's or the application's own file
               if rec["template"] in ("homebox", "vaultwarden", "forgejo", "uptime-kuma", "homeassistant"):
                   assert rec["database"] == "sqlite" and rec["integrity"] in ("ok", "damaged", "absent"), rec
-                  assert rec["markers"]["db_settled"] is not None and rec["markers"]["db_last"] is not None
+                  # a damaged file may not let itself be asked for a row: that is an answer too
+                  if rec["integrity"] != "damaged":
+                      assert rec["markers"]["db_settled"] is not None and rec["markers"]["db_last"] is not None
               else:
                   assert rec["database"] == "server", rec
           PY
