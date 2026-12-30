@@ -235,6 +235,80 @@ Settings, in `~/.config/fleet-power-loss/conf`:
 | `GUEST_CPUS`, `GUEST_MEM_GIB`, `GUEST_DISK_GIB` | the machine less two cores and 4 GiB, at most 8 and 16; 60 | what a guest gets |
 | `PL_PULL_BUDGET` | 60 | new Docker Hub images per six hours |
 | `PL_CACHE` | 1 | 0 turns the image cache off |
+| `PL_AUTO_UPDATE` | off | 1 lets the checkout bring itself forward (below) |
+
+## Bringing the checkout forward
+
+Off unless the owner turns it on:
+
+```bash
+~/fleet-ops/scripts/power-loss/install.sh --auto-update
+```
+
+```bash
+~/fleet-ops/scripts/power-loss/install.sh --no-auto-update
+```
+
+The first writes `PL_AUTO_UPDATE=1` to the settings file, the second takes that
+line out. Every other line stays. On a checkout that does not have this yet, one
+line brings it to `main` and turns it on. It takes the drill's lock, so it waits
+until a running start has ended, which can be hours:
+
+```bash
+mkdir -p ~/.local/state/fleet-power-loss && flock ~/.local/state/fleet-power-loss/lock sh -c 'cd ~/fleet-ops && [ "$(git symbolic-ref --short HEAD)" = main ] && git pull --ff-only origin main && ./scripts/power-loss/install.sh --auto-update'
+```
+
+**When.** Between units only, under the drill's lock and the lock it shares with
+the benchmark's runner, at most once an hour. It has 15 minutes and, like a unit,
+starts only when it is over before that runner asks at :05. A start that moved
+the checkout ends there, and the timer's next start runs the new code. A change
+to the drill makes the four controls due again, as always.
+
+**What the machine trusts.** Whatever reaches `main` of
+`https://github.com/heyvaldemar/fleet-ops` with green checks runs on it as its
+user, outside the guest, without anyone there having read it. GitHub's answer
+about those checks is read over HTTPS without a credential. No signature is
+checked. The checks are this repository's own, so they are no defence against
+somebody who can write `main`: that defence is the repository's rules and the
+maintainer's account.
+
+**What counts as green.** The commit moved to is the newest one on which a check
+was started. A commit on which none ran, such as the triage ledger's, is passed
+over. `verify.yml`, `codeql.yml` and `secret-scan.yml` have to have succeeded on
+that commit itself. A merge by Dependabot starts no push run, so there the
+`verify.yml` that `github-actions[bot]` dispatches is what counts. Every workflow
+started by a push between the checkout and that commit has to have ended well the
+newest time it ran. A success that a person dispatched counts for nothing, a
+failure does. Scheduled runs are not asked.
+
+**What it never does.** It does not move backwards, to another branch, over
+changes of the checkout's own or to a commit whose checks it cannot read. It runs
+no git hook and uses no credential. It installs no package, writes no unit file
+and asks for no root: a commit that changes `install.sh`, the service or the
+timer waits until the owner runs the one line above. Files
+that a new `guest.lock` pins are downloaded and held to their sha256 before the
+checkout moves. A machine switched off between the move and the files being put
+in place finishes that at its next start, before any unit.
+
+**What it said.** The last attempt is the `update` line of `status.json`, and in
+the journal. A failed update leaves the drill running on the code it has.
+
+| `update` | Meaning |
+|---|---|
+| `current SHA` | `main` is where the checkout is |
+| `updated OLD NEW` | the checkout moved |
+| `settled SHA` | the files of an earlier move are in place |
+| `stays the checkout is not on main` | another branch, or no branch |
+| `stays the checkout has changes of its own` | a tracked file was edited |
+| `stays main is not a fast-forward of the checkout` | the checkout has a commit `main` does not |
+| `stays git ... failed` | a fetch or a move did not work, for example a file of yours is in the way |
+| `stays the checkout is more than 30 commits behind ...` | move it by hand |
+| `stays the checks cannot be read`, `... too far behind for the checks ...` | GitHub did not answer, or the runs do not reach back that far |
+| `stays no check has started on anything newer than SHA` | nothing newer has been checked yet |
+| `stays WORKFLOW has not run on SHA`, `has not ended`, `is failure` | that commit is not green; a rerun or a fix clears it |
+| `stays SHA changes FILE: the owner's hand is needed (install.sh)` | run the one line above |
+| `stays a pinned file is not in place: ...` | a download failed or was not the pinned one |
+| `stays the update took longer than it may`, `stays ...Error`, `stays update.py ended with N`, `stays main cannot be read` | tried again in an hour |
 
 ## Docker Hub
 

@@ -23,6 +23,8 @@ Settings, from the environment (the service reads the user's own file
     PL_CACHE         0 turns off the image cache behind the wall
     PL_WINDOW        "HHMM-HHMM" in UTC; unset, any hour
     PL_ONLY          "KIND TEMPLATE": this unit and no other (CI)
+    PL_AUTO_UPDATE   1 brings this checkout to the newest green main between
+                     units (update.py). Read from the file itself, off unless set
     GATE_*           a fact given in place of the machine's, for tests
 
 Standard library only; it runs as python3 -I, as the user who installed it.
@@ -46,6 +48,7 @@ import time
 import urllib.request
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.dirname(os.path.dirname(HERE))
 HOME = os.path.expanduser("~")
 STATE = os.environ.get("PL_STATE") or os.path.join(HOME, ".local", "state", "fleet-power-loss")
 BENCH_STATE = os.environ.get("ASB_STATE") or os.path.join(HOME, ".local", "state", "agent-security-benchmark")
@@ -97,6 +100,10 @@ CACHE_LIMIT_GIB = 80
 BENCH_ASKS_AT = 5
 # What a unit may still take after its time is up: the guest goes, the logs are kept.
 END_MARGIN = 3 * 60
+# What bringing the checkout forward may take, and how often it is tried. It is
+# held to the same rule as a unit: over before the benchmark asks.
+UPDATE_MINUTES = 15
+UPDATE_EVERY = 3600
 # What a unit is expected to take when this decides whether it is over before
 # that minute: the longest that was measured, with room. Of the same template's
 # units, or for a template with none yet, of any template's.
@@ -1251,6 +1258,56 @@ def measured_again(kind, template):
         write_json(cut_path(), cuts)
 
 
+# --- the checkout brings itself forward --------------------------------------
+def auto_update():
+    """Whether the owner's settings file says PL_AUTO_UPDATE=1. The file is read
+    each time, so turning it off reaches a start that is already running."""
+    on = False
+    try:
+        with open(os.path.join(HOME, ".config", "fleet-power-loss", "conf"), encoding="utf-8") as f:
+            for line in f:
+                key, sep, value = line.strip().partition("=")
+                if sep and key == "PL_AUTO_UPDATE":
+                    on = value.strip("\"'") == "1"
+    except (OSError, ValueError):
+        return False
+    return on
+
+
+def updater(*more):
+    """update.py's one line. Whatever goes wrong with it is a reason to stay."""
+    limit = UPDATE_MINUTES * 60
+    try:
+        said = subprocess.run([sys.executable, "-I", "-B", os.path.join(HERE, "update.py"), ROOT, STATE, str(limit), *more],
+                              capture_output=True, text=True, timeout=limit + 60)
+    except (OSError, subprocess.SubprocessError) as e:
+        return "stays %s" % type(e).__name__
+    lines = said.stdout.strip().splitlines()
+    return lines[-1] if said.returncode == 0 and lines else "stays update.py ended with %d" % said.returncode
+
+
+def bring_forward():
+    """Between units only, under this drill's lock. True when this start has to
+    end here: the checkout moved and this process is the old code, or the files
+    of an earlier move are not in place yet."""
+    owed = os.path.exists(os.path.join(STATE, "update.pending"))
+    stamp = os.path.join(STATE, "update.json")
+    if not owed and (not auto_update() or 0 <= time.time() - read_json(stamp, {}).get("at", 0) < UPDATE_EVERY):
+        return False
+    if not fits(UPDATE_MINUTES):
+        return owed
+    theirs = lock(bench_lock())
+    if theirs is None:
+        return owed
+    with theirs:
+        if not owed:
+            write_json(stamp, {"at": time.time()})
+        word = updater(*(["--settle"] if owed else []))
+    say("update: " + word)
+    status(update=word)
+    return not word.startswith("settled ") if owed else word.startswith("updated ")
+
+
 def run():
     mine = lock(own_lock())
     if mine is None:
@@ -1268,6 +1325,9 @@ def units():
     only = os.environ.get("PL_ONLY", "").split()
     began = time.monotonic()
     while True:
+        # the timer's next start runs what was brought in
+        if bring_forward():
+            return 0
         why = gates()
         if why:
             return skipped(why)

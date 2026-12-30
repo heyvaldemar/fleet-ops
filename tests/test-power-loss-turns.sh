@@ -19,6 +19,7 @@ here, tmp = sys.argv[1], sys.argv[2]
 spec = importlib.util.spec_from_file_location("pl", os.path.join(here, "pl.py"))
 pl = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(pl)
+pl.HOME = os.path.join(tmp, "home")  # nobody's own settings, so nothing brings a checkout forward
 checks = 0
 
 
