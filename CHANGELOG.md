@@ -50,6 +50,20 @@ check or a job, a patch fixes one.
   in CI daily" did not.
 
 ### Fixed
+- **A refresh is no longer reverted for a port GitHub's runner holds.** A pushed
+  refresh was judged by its run's conclusion, so a `docker compose up` that found
+  host port 443 taken, before a container of ours had started, reverted it
+  (actions/runner-images#15496). The run is now asked again, up to attempt 4, and
+  the refresh stays and is judged at the following run; on attempt 4 it is
+  reverted with the cause named. Every failed job that speaks for the change has
+  to show that line, and any other failure reverts as before. Nothing is waited
+  on inside a run.
+- **Three false alarms left the fleet's daily report.** A run stopped by that same
+  port is rerun up to attempt 4 with the cause named, where any other failure
+  keeps its single retry. A finished branch whose version main covers with a
+  floating tag (3.8 against 3.8.0) is counted in one line instead of asking for a
+  person, and is not deleted. A queued run is not reported once a newer scheduled
+  run of the same workflow has finished green.
 - **Fleet triage reaches the end of its report again.** From 2026-12-02 on, every
   run stopped at the first prepared branch of a template that writes its version
   into the image tag: a lookup that found nothing ended the script a few lines
