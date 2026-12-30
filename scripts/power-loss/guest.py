@@ -509,6 +509,17 @@ def write_synced(path, mark):
         os.close(directory)
 
 
+def root_mount():
+    """The options the guest's root is mounted with: how often its journal
+    commits decides when a file that was never flushed is safe."""
+    try:
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
+            found = [line.split() for line in f]
+    except OSError:
+        return ""
+    return next((fields[3] for fields in reversed(found) if fields[1] == "/"), "")
+
+
 def address(cid):
     """Where the container answers on a network of its stack: the drill asks the
     application there, past any proxy and published port."""
@@ -671,7 +682,8 @@ def arm(here):
     facts = {"docker": must(["docker", "version", "--format", "{{.Server.Version}}"]).strip(),
              "compose": must(["docker", "compose", "version", "--short"]).strip(),
              "storage_driver": must(["docker", "info", "--format", "{{.Driver}}"]).strip(),
-             "kernel": os.uname().release, "rx_mb": round(received / 1e6), "images_by_digest": pinned, "app_url": url, "answered": answered,
+             "kernel": os.uname().release, "root_mount": root_mount(), "rx_mb": round(received / 1e6),
+             "images_by_digest": pinned, "app_url": url, "answered": answered,
              "db": database, "marker_file": files_marked, "file_host_path": where, "marks": marks, "baseline": baseline,
              "sqlite": {"path": db_file, "find": writer.find} if writer else None,
              "stack": {k: stack[k] for k in ("project", "ignore", "url", "ok", "env")}}

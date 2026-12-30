@@ -66,9 +66,11 @@ LEVEL = 2
 # still held in memory; what it had handed to its disk stays, flushed or not,
 # in this machine's page cache. A guest that dies, not a drive that lies.
 QEMU_CACHE = "writeback"
-# Seconds between the first markers and the power cut. Longer than the kernel
-# holds a dirty page (30 s) plus its writeback period (5 s).
-SETTLE_SECONDS = 60
+# Seconds between the first markers and the power cut. A file written without
+# fsync is safe only once the kernel has written its page back (held 30 s, then
+# a 5 s period) and the journal that names it has committed, which Ubuntu's
+# cloud image does every 30 s (commit=30). At 60 such a file was empty.
+SETTLE_SECONDS = 90
 # How long the machine that came back is given before the answer is "no".
 RECOVERY_SECONDS = 900
 TRIES = 3
@@ -194,6 +196,8 @@ def template_done(recs, template, release):
             continue
         if template in SQLITE and r.get("level", 1) < LEVEL:
             continue  # made before the drill looked at this template's database
+        if (r.get("markers") or {}).get("file_settled") is False and r.get("settle_seconds", SETTLE_SECONDS) < SETTLE_SECONDS:
+            continue  # the settled file may not have been committed yet: ask again
         if r.get("result") == "measured" or r.get("final"):
             return True
         tried += 0 if r.get("rate_limited") else 1
@@ -1055,7 +1059,8 @@ def one_unit(kind, template, release, minutes, window=None):
         found = verdict(kind, armed, seen)
         rec = dict(base, result="measured")
         rec.update(found)
-        rec.update({k: armed.get(k) for k in ("docker", "compose", "kernel", "storage_driver", "rx_mb", "images_by_digest")})
+        rec.update({k: armed.get(k) for k in ("docker", "compose", "kernel", "storage_driver", "root_mount", "rx_mb",
+                                              "images_by_digest")})
         rec["last_write_to_cut_seconds"] = armed.get("since_last_write")
         if not walled:
             rec.update(result="not_measured", reason="the wall was not shown to stand: %s" % json.dumps(rec["wall"]))

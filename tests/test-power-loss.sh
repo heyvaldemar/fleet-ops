@@ -189,6 +189,13 @@ check("a unit of a SQLite template made before its database was looked at is mad
       (pl.template_done([rec("template", template="vaultwarden")], "vaultwarden", "v1.0.0"),
        pl.template_done([kuma], "vaultwarden", "v1.0.0"),
        pl.template_done([rec("template", template="gitea")], "gitea", "v1.0.0")), (False, True, True))
+check("a settled file is given longer than a page is held, written back and committed by",
+      pl.SETTLE_SECONDS > 30 + 5 + 30, True)
+gone = {"db_settled": True, "file_settled": False}
+check("a settled file lost after a shorter wait is asked again, and one kept or lost after this one is not",
+      [pl.template_done([rec("template", template="gitea", markers=m, settle_seconds=s)], "gitea", "v1.0.0")
+       for m, s in ((gone, 60), ({"file_settled": True}, 60), (gone, pl.SETTLE_SECONDS))], [False, True, True])
+check("the root's mount options are read where there are any", guest.root_mount().count("\n"), 0)
 check("and its tries are counted from there",
       (pl.template_done([rec("template", "not_measured", template="forgejo")] * 3, "forgejo", "v1.0.0"),
        pl.template_done([rec("template", "not_measured", template="forgejo", level=2)] * 3, "forgejo", "v1.0.0")), (False, True))

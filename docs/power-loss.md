@@ -19,7 +19,7 @@ One template in one new QEMU guest.
 2. Markers are written the way the template's `tests/dr-drill.sh` writes them: a
    database row and a file in the data directory. Where that drill names no
    database engine and the application keeps a SQLite file, the application is
-   asked for a row of its own (below). After 60 seconds, a second row and a
+   asked for a row of its own (below). After 90 seconds, a second row and a
    second file, and the power is cut at once.
 3. `SIGKILL` to the QEMU process. No `sync`, no container stopped, no shutdown.
 4. The same guest starts from the same disk and nobody touches it. The drill
@@ -72,9 +72,15 @@ commits a few seconds after the request. `markers.db_last` says what happened.
 The last row of a server's database is a committed transaction, and it is judged.
 
 **Which file is judged.** The settled file is written as the template's own
-drill writes it, without `fsync`, and is judged: 60 seconds is longer than the
-kernel holds a written page before it writes it back. `files` says what each
-file holds after the cut: `held`, `absent`, `empty`, `other` or `unreadable`.
+drill writes it, without `fsync`, and is judged 90 seconds later. By then the
+kernel has written its page back (after 30 to 35 seconds) and the journal that
+names it has committed, which on Ubuntu's cloud image takes up to another 30
+(`commit=30`, recorded as `root_mount`). The drill used to wait 60 seconds, and
+that was short: on such a guest the file came back empty while its flushed copy
+was held. A record with a shorter `settle_seconds` that says the settled file
+was lost is not believed, and the queue drills that release again. `files` says
+what each file holds after the cut: `held`, `absent`, `empty`, `other` or
+`unreadable`.
 Beside the settled one the drill writes a second copy and does flush it
 (`synced`), which is not judged: where it is held and the settled one is not,
 the settled one was never written back; where both are gone, something took
