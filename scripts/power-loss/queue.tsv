@@ -4,6 +4,7 @@
 # are not listed: they run first, on their own, every time the harness changes.
 # A release with no tests/dr-drill.sh is recorded "not measured" without a guest.
 # template	minutes
+homebox	35
 wordpress	35
 gitea	35
 nextcloud	45
@@ -48,7 +49,6 @@ romm	35
 navidrome	35
 audiobookshelf	35
 beszel	35
-homebox	35
 homepage	35
 dashy	35
 dozzle	35

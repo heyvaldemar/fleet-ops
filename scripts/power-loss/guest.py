@@ -4,8 +4,9 @@
     arm     first boot: the pinned Docker, the template's release brought up
             with the steps of its own workflow, the markers, "armed". Then it
             waits for the power to be cut.
-    tamper  second boot, before Docker, only in the control that has to lose
-            data: removes the first marker file from the disk.
+    tamper  second boot, before Docker, only in the two controls that have to
+            lose data: removes the first marker file from the disk, or the
+            application's row from its SQLite file.
     after   second boot: touches nothing, watches what comes back and says it.
 
 It talks to the host over a virtio serial port, one JSON object a line. The
@@ -16,11 +17,14 @@ import os
 import re
 import shutil
 import socket
+import sqlite3
 import subprocess
 import sys
 import tarfile
 import tempfile
 import time
+
+import apps  # beside this file
 
 PORT = "/dev/virtio-ports/pl.report"
 STATE = "/var/lib/pl"
@@ -57,7 +61,7 @@ WantedBy=multi-user.target
 # this unit. systemd breaks such a ring by dropping one of its jobs, which one
 # differs from boot to boot, and on one boot it dropped Docker's socket.
 TAMPER_UNIT = """[Unit]
-Description=power-loss drill control: remove a marker before Docker starts
+Description=power-loss drill control: lose what was written, before Docker starts
 DefaultDependencies=no
 After=local-fs.target
 Before=containerd.service docker.socket docker.service
@@ -191,7 +195,7 @@ def why_silent(env):
 
 def install_units(kind):
     for name, text in (("pl-agent.service", AGENT_UNIT), ("pl-tamper.service", TAMPER_UNIT)):
-        if name == "pl-tamper.service" and kind != "control-lost":
+        if name == "pl-tamper.service" and kind not in ("control-lost", "control-sqlite"):
             continue
         write("/etc/systemd/system/" + name, text)
         must(["systemctl", "daemon-reload"])
@@ -471,12 +475,58 @@ def host_path(cid, inside):
     return upper + inside
 
 
-def holds(path, mark):
+def state_of(path, mark):
+    """What a marker file is now: "held" (it says the mark), "absent" (there is
+    no file), "empty" (a file of no bytes), "other" (something else is in it) or
+    "unreadable"."""
     try:
-        with open(path, encoding="utf-8", errors="replace") as f:
-            return f.read(200).strip() == mark
+        with open(path, "rb") as f:
+            got = f.read(200)
+    except (FileNotFoundError, NotADirectoryError):
+        return "absent"
     except OSError:
-        return False
+        return "unreadable"
+    if not got:
+        return "empty"
+    return "held" if got.decode("utf-8", "replace").strip() == mark else "other"
+
+
+def holds(path, mark):
+    return state_of(path, mark) == "held"
+
+
+def write_synced(path, mark):
+    """The same mark in a file of its own, flushed with its directory: what a
+    program that calls fsync would have on disk."""
+    with open(path, "w", encoding="utf-8") as f:
+        f.write(mark)
+        f.flush()
+        os.fsync(f.fileno())
+    directory = os.open(os.path.dirname(path), os.O_RDONLY)
+    try:
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
+def root_mount():
+    """The options the guest's root is mounted with: how often its journal
+    commits decides when a file that was never flushed is safe."""
+    try:
+        with open("/proc/mounts", encoding="utf-8", errors="replace") as f:
+            found = [line.split() for line in f]
+    except OSError:
+        return ""
+    return next((fields[3] for fields in reversed(found) if fields[1] == "/"), "")
+
+
+def address(cid):
+    """Where the container answers on a network of its stack: the drill asks the
+    application there, past any proxy and published port."""
+    code, out = run(["docker", "inspect", "--format", "{{range .NetworkSettings.Networks}}{{.IPAddress}} {{end}}", cid], 60)
+    if code or not out.split():
+        raise Failed("the application's container has no address to ask it at")
+    return out.split()[0]
 
 
 def mark_settled(stack, marks):
@@ -589,15 +639,36 @@ def arm(here):
     marks = {"settled": "pl-%s-settled" % conf["token"], "last": "pl-%s-last" % conf["token"]}
     database = bool(env.get("DB_ENGINE"))
     files_marked = bool(env.get("DATA_PATH_ENV"))
+    # where the drill names no database engine, the application may keep one
+    writer = apps.APPS[conf["template"]]() if not database and conf["template"] in apps.APPS else None
     where = None
     stack.update(tree=tree, functions=functions(tree, STATE + "/drfuncs.sh"))
     if database or files_marked:
         emit("step", step="write the markers")
         where = mark_settled(stack, marks)
+        if where:
+            write_synced(where + "-synced", marks["settled"])
     if kind == "control-lost":
         if not where:
             raise Failed("the control that loses data needs a template with a marker file")
         write(STATE + "/tamper.json", json.dumps({"path": where}))
+
+    db_file = None
+    if writer:
+        emit("step", step="ask the application for a row")
+        cid = next((c["id"] for c in containers(project) or [] if c["service"] == writer.service), None)
+        if not cid:
+            raise Failed("the service %s has no container" % writer.service)
+        writer.at(cid, address(cid))
+        writer.prepare()
+        writer.ready()
+        writer.write(marks["settled"])
+        db_file = host_path(cid, writer.file)
+        apps.wait_for(db_file, writer.find, marks["settled"])
+    if kind == "control-sqlite":
+        if not writer:
+            raise Failed("the control that loses a row needs a template whose application is asked for one")
+        write(STATE + "/tamper.json", json.dumps({"database": db_file, "delete": writer.delete, "mark": marks["settled"]}))
 
     emit("step", step="let the disk settle")
     time.sleep(conf["settle"])
@@ -611,10 +682,16 @@ def arm(here):
     facts = {"docker": must(["docker", "version", "--format", "{{.Server.Version}}"]).strip(),
              "compose": must(["docker", "compose", "version", "--short"]).strip(),
              "storage_driver": must(["docker", "info", "--format", "{{.Driver}}"]).strip(),
-             "kernel": os.uname().release, "rx_mb": round(received / 1e6), "images_by_digest": pinned, "app_url": url, "answered": answered,
+             "kernel": os.uname().release, "root_mount": root_mount(), "rx_mb": round(received / 1e6),
+             "images_by_digest": pinned, "app_url": url, "answered": answered,
              "db": database, "marker_file": files_marked, "file_host_path": where, "marks": marks, "baseline": baseline,
+             "sqlite": {"path": db_file, "find": writer.find} if writer else None,
              "stack": {k: stack[k] for k in ("project", "ignore", "url", "ok", "env")}}
+    if writer:
+        writer.ready()
     # From here to the power cut nothing is slow, and nothing is synced.
+    if writer:
+        writer.write(marks["last"])
     if database or files_marked:
         mark_last(stack, marks)
     written = uptime()
@@ -654,16 +731,25 @@ def after():
         failed.append({"service": "http", "state": "answers %s" % (found["code"] or "nothing")})
 
     markers = {"db_settled": None, "db_last": None, "file_settled": None, "file_last": None}
+    files, integrity = None, None
     if armed["marker_file"]:
-        markers["file_settled"] = holds(armed["file_host_path"], armed["marks"]["settled"])
-        markers["file_last"] = holds(armed["file_host_path"] + "-last", armed["marks"]["last"])
+        at, marks = armed["file_host_path"], armed["marks"]
+        files = {"settled": state_of(at, marks["settled"]), "synced": state_of(at + "-synced", marks["settled"]),
+                 "last": state_of(at + "-last", marks["last"])}
+        markers["file_settled"], markers["file_last"] = files["settled"] == "held", files["last"] == "held"
     if armed["db"]:
         stack["functions"] = functions("/run/pl/template", "/run/pl/drfuncs.sh")
         markers["db_settled"], markers["db_last"] = rows(stack, armed["marks"])
+    if armed.get("sqlite"):
+        seen = apps.look(armed["sqlite"]["path"], armed["sqlite"]["find"], armed["marks"])
+        markers["db_settled"], markers["db_last"], integrity = seen["settled"], seen["last"], seen["integrity"]
+        if seen["detail"]:
+            emit("log", service="sqlite", line=scrub(seen["detail"], hide)[-300:])
 
     answered = probe(conf["probes"], conf["ports"][1])
     reason = "" if healthy and (answers or not stack["url"]) else "not back after %d s" % found["waited"]
-    emit("report", healthy=healthy, http=answers, markers=markers, failed=failed, reason=reason, answered=answered)
+    emit("report", healthy=healthy, http=answers, markers=markers, files=files, integrity=integrity, failed=failed,
+         reason=reason, answered=answered)
     emit("done")
 
 
@@ -671,10 +757,20 @@ def tamper():
     order = read_json(STATE + "/tamper.json")
     if not order or os.path.exists(STATE + "/tampered.json"):
         return
-    existed = os.path.isfile(order["path"])
-    if existed:
+    removed = False
+    if "database" in order:
+        # connect() would make a file that is not there
+        if os.path.isfile(order["database"]):
+            con = sqlite3.connect(order["database"], timeout=30)
+            try:
+                with con:
+                    removed = con.execute(order["delete"], (order["mark"],)).rowcount > 0
+            finally:
+                con.close()
+    elif os.path.isfile(order["path"]):
         os.unlink(order["path"])
-    write(STATE + "/tampered.json", json.dumps({"removed": existed and not os.path.exists(order["path"])}))
+        removed = not os.path.exists(order["path"])
+    write(STATE + "/tampered.json", json.dumps({"removed": removed}))
 
 
 def main(argv):
