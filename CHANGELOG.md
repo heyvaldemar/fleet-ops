@@ -10,6 +10,11 @@ check or a job, a patch fixes one.
 ## [Unreleased]
 
 ### Added
+- **The power-loss drill can bring its own checkout forward.** Off until the
+  owner runs `install.sh --auto-update`. Between units, at most once an hour, it
+  fast-forwards to the newest commit of the public `main` whose checks are
+  green, after the files its `guest.lock` pins are here by sha256. A change to a
+  unit file or to `install.sh` still waits for the owner.
 - **A power-loss drill for the templates** (`scripts/power-loss/`,
   [docs/power-loss.md](docs/power-loss.md)). A template is brought up in a new
   QEMU guest with the steps of its own workflow, markers are written, QEMU is
