@@ -10,6 +10,11 @@ check or a job, a patch fixes one.
 ## [Unreleased]
 
 ### Added
+- **A measurement of restore time by database size**
+  ([docs/restore-time.md](docs/restore-time.md)). In the power-loss drill's
+  guest, after its units (`PL_RESTORE=0` turns it off): keycloak and wordpress at
+  three sizes, the template's own backup and restore script timed, with controls
+  and a proof that the restore restored. Nothing has been measured yet.
 - **The power-loss drill can bring its own checkout forward.** Off until the
   owner runs `install.sh --auto-update`. Between units, at most once an hour, it
   fast-forwards to the newest commit of the public `main` whose checks are

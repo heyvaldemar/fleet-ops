@@ -23,6 +23,9 @@ Settings, from the environment (the service reads the user's own file
     PL_CACHE         0 turns off the image cache behind the wall
     PL_WINDOW        "HHMM-HHMM" in UTC; unset, any hour
     PL_ONLY          "KIND TEMPLATE": this unit and no other (CI)
+    PL_RESTORE       0 runs no restore-time unit (restore.py,
+                     docs/restore-time.md); unset, they run when no power-loss
+                     unit is left
     PL_AUTO_UPDATE   1 brings this checkout to the newest green main between
                      units (update.py). Read from the file itself, off unless set
     GATE_*           a fact given in place of the machine's, for tests
@@ -33,6 +36,7 @@ import fcntl
 import hashlib
 import http.client
 import http.server
+import importlib.util
 import json
 import math
 import os
@@ -59,7 +63,7 @@ SUFFIX = "-traefik-letsencrypt-docker-compose"
 CONTROLS = ("control-norestart", "control-lost", "control-sqlite", "control-fsync")
 # The units that cut the power while rows are being written (guest.py).
 WRITES = ("writing", "control-fsync")
-KINDS = ("template", "writing") + CONTROLS
+KINDS = ("template", "writing", "restore") + CONTROLS
 # The engines the drill writes into.
 ENGINES = ("postgres", "mariadb", "mysql")
 # How long the writer writes before the cut: under the 30 s the guest's kernel
@@ -104,6 +108,8 @@ END_MARGIN = 3 * 60
 # held to the same rule as a unit: over before the benchmark asks.
 UPDATE_MINUTES = 15
 UPDATE_EVERY = 3600
+# A restore unit's guest shuts down by itself, its stack stopped as on any server.
+CLEAN_OFF_SECONDS = 600
 # What a unit is expected to take when this decides whether it is over before
 # that minute: the longest that was measured, with room. Of the same template's
 # units, or for a template with none yet, of any template's.
@@ -147,10 +153,18 @@ def status(**pairs):
 def harness():
     """What a record was made with. A control is only good for this much."""
     h = hashlib.sha256()
-    for name in ("pl.py", "guest.py", "apps.py", "wall.sh", "guest.lock"):
+    for name in ("pl.py", "guest.py", "apps.py", "wall.sh", "guest.lock", "restore.py", "restore-queue.tsv"):
         with open(os.path.join(HERE, name), "rb") as f:
             h.update(name.encode() + b"\0" + f.read() + b"\0")
     return h.hexdigest()[:12]
+
+
+def restore():
+    """restore.py, from beside this file: python3 -I does not look there."""
+    spec = importlib.util.spec_from_file_location("restore", os.path.join(HERE, "restore.py"))
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 # --- the queue, the records, the pull budget ---------------------------------
@@ -845,7 +859,7 @@ def make_input(directory, tree, conf, order=None):
     staging = os.path.join(directory, "staging")
     shutil.rmtree(staging, ignore_errors=True)
     os.makedirs(os.path.join(staging, "harness"))
-    for name in ("guest.py", "apps.py"):
+    for name in ("guest.py", "apps.py", "restore.py"):
         shutil.copy(os.path.join(HERE, name), os.path.join(staging, "harness", name))
     write_json(os.path.join(staging, "harness", "env.json"), conf)
     shutil.copytree(tree, os.path.join(staging, "template"), symlinks=True)
@@ -1008,7 +1022,10 @@ def registry_config(store):
             "http:\n  addr: 127.0.0.1:5000\nproxy:\n  remoteurl: https://registry-1.docker.io\n  ttl: 0s\n" % store)
 
 
-def one_unit(kind, template, release, minutes, window=None):
+def one_unit(kind, template, release, minutes, window=None, job=None):
+    """One unit. `job` is a restore unit's: its guest shuts down cleanly instead
+    of losing power, the host drops its page cache of the disk, and the second
+    boot may take as long as the unit's limit leaves."""
     uid = time.strftime("%Y%m%d%H%M%S", time.gmtime())
     directory = os.path.join(STATE, "guest")
     logs = os.path.join(STATE, "logs", uid)
@@ -1057,6 +1074,8 @@ def one_unit(kind, template, release, minutes, window=None):
                         reason="the drill does not write into %s" % (engine(tree) or "a template that names no engine"))
         if kind in WRITES:
             base["writing_seconds"] = WRITING_SECONDS
+        if job:
+            base.update(restore().base(job, tree))
         new = pulls_of(tree)
         token = secrets.token_hex(8)
         ear = Ear()
@@ -1077,6 +1096,8 @@ def one_unit(kind, template, release, minutes, window=None):
         conf = {"kind": kind, "template": template, "token": token, "probes": wanted, "ports": ear.ports,
                 "mirror": "http://10.0.2.2:5000" if cache_on() else "", "settle": SETTLE_SECONDS,
                 "recovery": RECOVERY_SECONDS}
+        if job:
+            conf["restore"] = {"phase": job["phase"], "gib": job["gib"]}
         make_input(directory, tree, conf)
 
         # --- the first life: bring it up, mark it, cut the power
@@ -1094,14 +1115,17 @@ def one_unit(kind, template, release, minutes, window=None):
         if armed:
             if kind in WRITES:
                 top, last = let_write(first, WRITING_SECONDS, deadline)
-            try:
-                first.power_cut()
-                cut = True
-                quiet = None if last is None else time.monotonic() - last
-            except (OSError, ValueError):
-                pass  # the machine is off already: the wall is still judged
+            if job:
+                cut = True  # nothing to cut: the guest is shutting itself down
+            else:
+                try:
+                    first.power_cut()
+                    cut = True
+                    quiet = None if last is None else time.monotonic() - last
+                except (OSError, ValueError):
+                    pass  # the machine is off already: the wall is still judged
             base["ready_seconds"] = round(seen["armed"][0], 1)
-        first.end()
+        first.end(*([CLEAN_OFF_SECONDS] if job and armed else []))
         if new:
             pulls = read_json(os.path.join(STATE, "pulls.json"), [])
             pulls = [p for p in pulls if time.time() - p["at"] < PULL_WINDOW]
@@ -1132,6 +1156,10 @@ def one_unit(kind, template, release, minutes, window=None):
             base["last_ack_to_cut_seconds"] = round(quiet, 2)
         if cache_on():
             write_json(os.path.join(STATE, "cached.json"), sorted(cached() | set(new)))
+        if job and first.stopped:
+            return dict(base, result="not_measured", reason="the guest did not shut down cleanly after the first boot")
+        if job and not restore().drop_cache([os.path.join(directory, "disk.qcow2"), image]):
+            return dict(base, result="not_measured", reason="this machine's page cache of the disk could not be dropped")
 
         # --- the second life: the same disk, nothing touched
         order = {"armed": armed, "tamper": kind in ("control-lost", "control-sqlite")}
@@ -1140,7 +1168,7 @@ def one_unit(kind, template, release, minutes, window=None):
         second = Guest(directory, logs, 2, ear.ports)
         guests.append(second)
         base["wall_open"] = True
-        limit = min(deadline, time.monotonic() + RECOVERY_SECONDS + 600)
+        limit = deadline if job else min(deadline, time.monotonic() + RECOVERY_SECONDS + 600)
         with open(os.path.join(logs, "services.log"), "w", encoding="utf-8") as out:
             seen = follow(second, limit, lambda d: d["event"] == "done", logs_out=out,
                           on=lambda d: say("  " + d["event"]))
@@ -1150,12 +1178,13 @@ def one_unit(kind, template, release, minutes, window=None):
         tried_end = stopped(os.path.join(logs, "wall.2.json"), "at_end")
         report = seen.get("report", (0, {}))[1]
         walled = judge_wall("end", wanted, tried, tried_end, armed.get("answered") or report.get("answered"), "report" in seen)
-        found = verdict(kind, armed, seen)
+        found = restore().verdict(job, armed, report) if job else verdict(kind, armed, seen)
         rec = dict(base, result="measured")
         rec.update(found)
         rec.update({k: armed.get(k) for k in ("docker", "compose", "kernel", "storage_driver", "root_mount", "rx_mb",
                                               "images_by_digest")})
-        rec["last_write_to_cut_seconds"] = armed.get("since_last_write")
+        if not job:
+            rec["last_write_to_cut_seconds"] = armed.get("since_last_write")
         if not walled:
             rec.update(result="not_measured", reason="the wall was not shown to stand: %s" % json.dumps(rec["wall"]))
         # The guest reports even when nothing came back. No report is this
@@ -1344,6 +1373,11 @@ def units():
             choice = ("stop", why) if why else ("unit", kind, template, release_of(template), dict(rows).get(template, 45))
         else:
             choice = pick(rows, records(), made_with, release_of, cost, left, fits, read_json(cut_path(), {}))
+        job = None
+        # only when no power-loss unit is left, unless PL_RESTORE=0
+        if not only and choice[0] == "empty" and os.environ.get("PL_RESTORE") != "0":
+            mod = restore()
+            choice, job = mod.pick(records(), made_with, release_of, mod.commit_of, cost, left, fits, read_json(cut_path(), {}))
         if choice[0] != "unit":
             word = "skipped: every release on the queue has its record" if choice[0] == "empty" else "%s: %s" % (choice[0], choice[1])
             say(word)
@@ -1355,7 +1389,7 @@ def units():
             return skipped("the benchmark is running")
         with theirs:
             # asked again under its lock: deciding took time
-            need = expected(records(), read_json(cut_path(), {}), kind, template, minutes)
+            need = job["need"] if job else expected(records(), read_json(cut_path(), {}), kind, template, minutes)
             why = bench_busy()
             now = time.time()
             why = why or ("" if fits(need, now) else "the unit would not be over before the benchmark asks")
@@ -1363,7 +1397,9 @@ def units():
                 return skipped(why)
             status(said="running", unit="%s %s %s" % (kind, template, release))
             started = time.monotonic()
-            rec = one_unit(kind, template, release, minutes, window_end(minutes, now))
+            rec = one_unit(kind, template, release, minutes, window_end(minutes, now), **({"job": job} if job else {}))
+            if job:
+                rec = restore().seal(job, rec, ((STATE, "<state>"), (HOME, "<home>")))
             # A unit that did not show the wall standing keeps its record, whatever
             # ended it: the record is what stops the queue.
             stopped_for_them = rec.get("cut") and not rec.get("wall_open")
@@ -1403,6 +1439,8 @@ def summary():
     line = "%-14s %-17s %-22s %-10s %-12s %8s %8s %-8s %-8s %s"
     print(line % ("unit", "kind", "template", "release", "result", "healthy", "http", "data", "read", "what did not come up"))
     for r in records():
+        if r.get("kind") == "restore":
+            continue  # their own lines, below
         failed = " ".join("%s(%s)" % (f.get("service"), f.get("state")) for f in r.get("failed") or [])
         word = r["result"] if r["result"] != "measured" else "came up" if r.get("came_up") else "did not"
         if r.get("kind") in CONTROLS and r["result"] == "measured":
@@ -1415,6 +1453,8 @@ def summary():
             checked(r) if r["result"] == "measured" else "-",
             " ".join(part for part in (missing, failed or r.get("reason", "")) if part)))
     print("\n".join(totals(queue(os.environ.get("PL_QUEUE")), records())))
+    for said in restore().summary(records(), harness()):
+        print(said)
     why = wall_stop(records(), harness())
     if why:
         print("stopped: " + why)
@@ -1464,6 +1504,9 @@ def totals(rows, recs):
 def main(argv):
     cmd, args = (argv or [""])[0], argv[1:]
     if cmd == "run" and not args:
+        if os.environ.get("PL_ONLY", "").split()[:1] == ["restore"]:
+            print("PL_ONLY cannot name a restore unit: restore-queue.tsv picks them", file=sys.stderr)
+            return 2
         signal.signal(signal.SIGTERM, lambda *_: sys.exit(143))
         return run()
     if cmd == "gates" and not args:

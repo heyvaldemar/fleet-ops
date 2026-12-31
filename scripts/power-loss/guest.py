@@ -23,6 +23,7 @@ import sys
 import tarfile
 import tempfile
 import time
+import types
 
 import apps  # beside this file
 
@@ -680,6 +681,9 @@ def arm(here):
     install_docker(conf["mirror"])
     env, steps = workflow(tree)
     env = run_steps(tree, env, steps)
+    if conf.get("restore"):
+        import restore  # beside this file
+        env.update(restore.asleep(conf["template"]))
     project = env["COMPOSE_PROJECT_NAME"]
     files = env["DOCKER_COMPOSE_FILE"].split()
     if kind == "control-norestart":
@@ -712,6 +716,11 @@ def arm(here):
         logs = " | ".join(run(["docker", "logs", "--tail", "3", c["id"]], 60)[1].strip()[-300:] for c in found["bad"][:3] if "id" in c)
         raise Failed("the stack was not ready in %ds (down: %s; page: %s) %s" % (limit, down or "nothing", found["code"] or "-", logs))
     baseline = {c["service"]: "done" if done(c) else "running" for c in containers(project) if c["service"] not in stack["ignore"]}
+    if conf.get("restore"):
+        facts = {"answered": answered, "images_by_digest": pinned,
+                 "docker": must(["docker", "version", "--format", "{{.Server.Version}}"]).strip(), "kernel": os.uname().release}
+        restore.arm(types.SimpleNamespace(**globals()), conf, dict(stack, tree=tree), env, files, baseline, facts)
+        return
 
     marks = {"settled": "pl-%s-settled" % conf["token"], "last": "pl-%s-last" % conf["token"]}
     database = bool(env.get("DB_ENGINE"))
@@ -798,6 +807,12 @@ def after():
     armed = order["armed"]
     stack = dict(armed["stack"], tree="/run/pl/template")
     emit("booted")
+    if conf.get("restore"):
+        import restore  # beside this file
+        said = restore.after(types.SimpleNamespace(**globals()), conf, armed)
+        emit("report", answered=probe(conf["probes"], conf["ports"][1]), **said)
+        emit("done")
+        return
     if order.get("tamper"):
         emit("tampered", removed=bool((read_json(STATE + "/tampered.json") or {}).get("removed")))
     found = watch(stack, armed["baseline"], conf["recovery"], STUCK, emit)

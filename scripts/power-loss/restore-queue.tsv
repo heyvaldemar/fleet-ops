@@ -1,0 +1,28 @@
+# The restore-time queue (docs/restore-time.md), in this order: probes, negative
+# controls, difference controls, then three rounds. "large" is 10 GiB, or 6 when a
+# probe did not finish in its time or disk.
+# phase	template	GiB	repeat
+probe	keycloak	10	1
+probe	wordpress	10	1
+negative	keycloak	1	1
+negative	wordpress	1	1
+slow	keycloak	1	1
+slow	wordpress	1	1
+restore	keycloak	1	1
+restore	wordpress	1	1
+restore	keycloak	3	1
+restore	wordpress	3	1
+restore	keycloak	large	1
+restore	wordpress	large	1
+restore	keycloak	1	2
+restore	wordpress	1	2
+restore	keycloak	3	2
+restore	wordpress	3	2
+restore	keycloak	large	2
+restore	wordpress	large	2
+restore	keycloak	1	3
+restore	wordpress	1	3
+restore	keycloak	3	3
+restore	wordpress	3	3
+restore	keycloak	large	3
+restore	wordpress	large	3

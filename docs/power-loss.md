@@ -237,6 +237,7 @@ Settings, in `~/.config/fleet-power-loss/conf`:
 | `PL_PULL_BUDGET` | 60 | new Docker Hub images per six hours |
 | `PL_CACHE` | 1 | 0 turns the image cache off |
 | `PL_AUTO_UPDATE` | off | 1 lets the checkout bring itself forward (below) |
+| `PL_RESTORE` | 1 | the units of [restore-time.md](restore-time.md) run once no unit of this drill is left; 0 turns them off |
 
 ## Bringing the checkout forward
 
