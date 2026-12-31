@@ -10,7 +10,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/power-loss-turns.XXXXXX")"
 trap 'rm -rf "$TMP"' EXIT
 
-PL_STATE="$TMP/state" ASB_STATE="$TMP/asb" XDG_CONFIG_HOME="$TMP/config" PL_QUEUE="$TMP/queue.tsv" \
+PL_STATE="$TMP/state" ASB_STATE="$TMP/asb" XDG_CONFIG_HOME="$TMP/config" PL_QUEUE="$TMP/queue.tsv" PL_RESTORE=0 \
   GATE_POWER=ac GATE_GUESTS="" GATE_DISK_GIB=500 GATE_MEM_GIB=64 GATE_KVM=yes GATE_WALL=yes GATE_NET=up GUEST_MEM_GIB=5 \
   python3 -B - "$ROOT/scripts/power-loss" "$TMP" <<'PY'
 import importlib.util, itertools, json, os, shutil, subprocess, sys, time
